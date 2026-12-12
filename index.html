@@ -1,12 +1,66 @@
+
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>اطلاع‌رسانی فاکتور</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>اتصال به ایتا</title>
+<script src="https://developer.eitaa.com/eitaa-web-app.js"></script>
+<style>
+body {
+    font-family: Tahoma, sans-serif;
+    text-align: center;
+    padding: 30px;
+    direction: rtl;
+}
+button {
+    padding: 14px 25px;
+    margin: 15px;
+    font-size: 16px;
+    cursor: pointer;
+}
+</style>
 </head>
 <body>
-    <h2>سامانه اطلاع‌رسانی فاکتور</h2>
-    <p>صفحه اتصال اکسل به ایتا</p>
+
+<h2>سامانه اطلاع‌رسانی فاکتور</h2>
+<p id="status">در حال بررسی اتصال به ایتا...</p>
+<p id="userid"></p>
+<button id="permission" onclick="requestPermission()">اجازه ارسال پیام</button>
+
+<script>
+const statusBox = document.getElementById("status");
+const userBox = document.getElementById("userid");
+
+if (window.Eitaa && window.Eitaa.WebApp) {
+    const app = window.Eitaa.WebApp;
+    app.ready();
+
+    const user = app.initDataUnsafe?.user;
+
+    if (user) {
+        userBox.innerText = "شناسه ایتا: " + user.id;
+        statusBox.innerText = user.allows_write_to_pm
+            ? "اجازه ارسال پیام قبلاً داده شده است."
+            : "برای دریافت پیام، اجازه ارسال را بدهید.";
+    } else {
+        statusBox.innerText = "اطلاعات کاربر دریافت نشد.";
+    }
+} else {
+    statusBox.innerText = "این صفحه را از داخل برنامه ایتا باز کنید.";
+}
+
+function requestPermission() {
+    const app = window.Eitaa?.WebApp;
+    if (!app) return;
+
+    app.requestWriteAccess(function(allowed) {
+        statusBox.innerText = allowed
+            ? "اجازه ارسال پیام صادر شد."
+            : "اجازه ارسال پیام صادر نشد.";
+    });
+}
+</script>
+
 </body>
 </html>
