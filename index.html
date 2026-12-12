@@ -1,66 +1,114 @@
-
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>اتصال به ایتا</title>
+<title>سامانه اطلاع‌رسانی فاکتور</title>
 <script src="https://developer.eitaa.com/eitaa-web-app.js"></script>
 <style>
-body {
-    font-family: Tahoma, sans-serif;
-    text-align: center;
-    padding: 30px;
-    direction: rtl;
-}
-button {
-    padding: 14px 25px;
-    margin: 15px;
-    font-size: 16px;
-    cursor: pointer;
-}
+    body {
+        font-family: Tahoma, sans-serif;
+        text-align: center;
+        padding: 28px 18px;
+        direction: rtl;
+        line-height: 1.9;
+        max-width: 560px;
+        margin: auto;
+    }
+    .panel {
+        border: 1px solid #ddd;
+        border-radius: 12px;
+        padding: 18px;
+        margin-top: 18px;
+    }
+    button {
+        padding: 12px 20px;
+        margin: 8px;
+        font-size: 15px;
+        cursor: pointer;
+        border: 0;
+        border-radius: 8px;
+    }
+    #permission { background: #16834a; color: white; }
+    #copy { background: #e8e8e8; color: #222; }
+    #userid { direction: ltr; font-weight: bold; }
+    .note { color: #666; font-size: 13px; }
 </style>
 </head>
 <body>
-
 <h2>سامانه اطلاع‌رسانی فاکتور</h2>
-<p id="status">در حال بررسی اتصال به ایتا...</p>
-<p id="userid"></p>
-<button id="permission" onclick="requestPermission()">اجازه ارسال پیام</button>
+<p>این صفحه برای ثبت اجازه دریافت پیام‌های وضعیت فاکتور است.</p>
+
+<div class="panel">
+    <p id="status">در حال بررسی اتصال به ایتا...</p>
+    <p id="userid">شناسه کاربر: هنوز دریافت نشده</p>
+    <button id="copy" type="button" onclick="copyUserId()" disabled>کپی شناسه</button>
+    <br>
+    <button id="permission" type="button" onclick="requestPermission()" disabled>اجازه دریافت پیام</button>
+    <p id="permissionStatus" class="note"></p>
+</div>
+
+<p class="note">این صفحه را باید از داخل برنامه ایتا باز کنید؛ باز کردن مستقیم در مرورگر معمولی برای دریافت شناسه کافی نیست.</p>
 
 <script>
-const statusBox = document.getElementById("status");
-const userBox = document.getElementById("userid");
+(function () {
+    const statusBox = document.getElementById("status");
+    const userBox = document.getElementById("userid");
+    const permissionButton = document.getElementById("permission");
+    const copyButton = document.getElementById("copy");
+    const permissionStatus = document.getElementById("permissionStatus");
 
-if (window.Eitaa && window.Eitaa.WebApp) {
-    const app = window.Eitaa.WebApp;
-    app.ready();
+    const app = window.Eitaa && window.Eitaa.WebApp;
 
-    const user = app.initDataUnsafe?.user;
-
-    if (user) {
-        userBox.innerText = "شناسه ایتا: " + user.id;
-        statusBox.innerText = user.allows_write_to_pm
-            ? "اجازه ارسال پیام قبلاً داده شده است."
-            : "برای دریافت پیام، اجازه ارسال را بدهید.";
-    } else {
-        statusBox.innerText = "اطلاعات کاربر دریافت نشد.";
+    if (!app) {
+        statusBox.textContent = "کیت ایتا در دسترس نیست. صفحه را از داخل برنامه ایتا باز کنید.";
+        return;
     }
-} else {
-    statusBox.innerText = "این صفحه را از داخل برنامه ایتا باز کنید.";
-}
 
-function requestPermission() {
-    const app = window.Eitaa?.WebApp;
-    if (!app) return;
+    app.ready();
+    if (typeof app.expand === "function") app.expand();
 
-    app.requestWriteAccess(function(allowed) {
-        statusBox.innerText = allowed
-            ? "اجازه ارسال پیام صادر شد."
-            : "اجازه ارسال پیام صادر نشد.";
-    });
-}
+    const user = app.initDataUnsafe && app.initDataUnsafe.user;
+
+    if (!user || !user.id) {
+        statusBox.textContent = "اطلاعات کاربر دریافت نشد. برنامه را از لینک رسمی داخل ایتا باز کنید.";
+        return;
+    }
+
+    window.eitaaUserId = String(user.id);
+    userBox.textContent = "شناسه عددی ایتا: " + window.eitaaUserId;
+    permissionButton.disabled = false;
+    copyButton.disabled = false;
+
+    if (user.allows_write_to_pm === true) {
+        permissionStatus.textContent = "این حساب قبلاً اجازه دریافت پیام را داده است.";
+    } else {
+        permissionStatus.textContent = "برای فعال شدن پیام خصوصی، دکمه اجازه دریافت پیام را بزنید.";
+    }
+    statusBox.textContent = "اتصال به ایتا برقرار شد.";
+
+    window.requestPermission = function () {
+        if (typeof app.requestWriteAccess !== "function") {
+            permissionStatus.textContent = "این نسخه ایتا درخواست مجوز ارسال پیام را پشتیبانی نمی‌کند.";
+            return;
+        }
+
+        app.requestWriteAccess(function (allowed) {
+            permissionStatus.textContent = allowed
+                ? "اجازه دریافت پیام با موفقیت ثبت شد."
+                : "اجازه دریافت پیام داده نشد.";
+        });
+    };
+
+    window.copyUserId = async function () {
+        try {
+            await navigator.clipboard.writeText(window.eitaaUserId);
+            permissionStatus.textContent = "شناسه کاربر کپی شد.";
+        } catch (e) {
+            permissionStatus.textContent = "کپی خودکار ممکن نشد؛ شناسه را دستی یادداشت کنید.";
+        }
+    };
+})();
 </script>
-
 </body>
 </html>
