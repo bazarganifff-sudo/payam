@@ -18,6 +18,17 @@
     {
       "id": "bafghpublic",
       "title": "فرمانداری بافق"
+    },
+    {
+      "id": "bafghonline",
+      "title": "بافق آنلاین",
+      "type": "eitaa"
+    },
+    {
+      "id": "ofoghbafgh",
+      "title": "افق بافق",
+      "type": "rss",
+      "feed_url": "https://ofoghbafgh.ir/rss"
     }
   ],
   "poll_interval_minutes": 10,
