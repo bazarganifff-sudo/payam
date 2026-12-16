@@ -31,6 +31,8 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
+import xml.etree.ElementTree as ET
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -300,6 +302,61 @@ def parse_channel_page(html_text: str) -> list[dict]:
 
 
 # --------------------------------------------------------------------------
+# دریافت خبر از خوراک RSS سایت‌ها
+# --------------------------------------------------------------------------
+def parse_rss_feed(xml_text: str) -> list[dict]:
+    """استخراج خبرها از RSS یا Atom بدون نیاز به کتابخانه خارجی."""
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError as exc:
+        raise RuntimeError(f"ساختار RSS معتبر نیست: {exc}")
+
+    def local_name(tag: str) -> str:
+        return tag.rsplit("}", 1)[-1].lower()
+
+    items = [el for el in root.iter() if local_name(el.tag) in ("item", "entry")]
+    posts = []
+    for item in items:
+        fields = {}
+        for child in list(item):
+            name = local_name(child.tag)
+            if name not in fields:
+                fields[name] = child
+
+        def value(name: str) -> str:
+            el = fields.get(name)
+            return "".join(el.itertext()).strip() if el is not None else ""
+
+        link = value("link")
+        link_el = fields.get("link")
+        if link_el is not None and not link and link_el.attrib.get("href"):
+            link = link_el.attrib["href"]
+        title = value("title")
+        summary = value("encoded") or value("description") or value("summary") or value("content")
+        raw_date = value("pubdate") or value("published") or value("updated") or value("date")
+        if not link or not (title or summary) or not raw_date:
+            continue
+        dt = None
+        try:
+            dt = parsedate_to_datetime(raw_date)
+        except (TypeError, ValueError):
+            try:
+                dt = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.astimezone(timezone.utc)
+        clean_summary = re.sub(r"<[^>]+>", " ", summary)
+        clean_summary = re.sub(r"\s+", " ", clean_summary).strip()
+        text = (title + ("\n\n" + clean_summary if clean_summary and clean_summary != title else "")).strip()
+        numeric_id = int(hashlib.sha1(link.encode("utf-8")).hexdigest()[:12], 16)
+        posts.append({"id": numeric_id, "href": link, "dt": dt, "text": text, "photos": []})
+    posts.sort(key=lambda p: (p["dt"], p["id"]))
+    return posts
+
+
+# --------------------------------------------------------------------------
 # متن، هش و تشخیص تکرار
 # --------------------------------------------------------------------------
 URL_RE = re.compile(r"https?://\S+")
@@ -412,8 +469,15 @@ def collect_new_posts(
         title = source.get("title") or channel
 
         try:
-            page = http_get(f"https://eitaa.com/{channel}")
-            posts = parse_channel_page(page)
+            if str(source.get("type", "eitaa")).lower() == "rss":
+                feed_url = str(source.get("feed_url") or "").strip()
+                if not feed_url:
+                    raise RuntimeError("آدرس RSS تنظیم نشده است")
+                page = http_get(feed_url)
+                posts = parse_rss_feed(page)
+            else:
+                page = http_get(f"https://eitaa.com/{channel}")
+                posts = parse_channel_page(page)
         except Exception as exc:  # noqa: BLE001
             log.error("کانال %s خوانده نشد: %s", channel, exc)
             continue
