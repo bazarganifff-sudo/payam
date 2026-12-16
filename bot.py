@@ -1,0 +1,582 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Bafq News Bot
+=============
+جمع‌آوری اخبار کانال‌های بافق در ایتا و انتشار خودکار در کانال مقصد.
+
+بدون هیچ کتابخانه‌ی بیرونی کار می‌کند (فقط پایتون ۳.۸+).
+
+دستورها:
+    python bot.py --dry-run            # فقط نمایش؛ چیزی ارسال نمی‌شود
+    python bot.py --once               # یک بار بررسی و انتشار (برای زمان‌بندی)
+    python bot.py --loop               # اجرای دائمی با فاصله‌ی مشخص
+    python bot.py --test-send          # ارسال یک پیام آزمایشی به کانال
+    python bot.py --dry-run --backfill-hours 24   # نمایش اخبار ۲۴ ساعت گذشته
+
+تنظیمات در config.json (یا متغیرهای محیطی EITAA_TOKEN / EITAA_CHAT_ID).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import logging
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+CONFIG_PATH = BASE_DIR / "config.json"
+STATE_PATH = BASE_DIR / "state.json"
+LOG_PATH = BASE_DIR / "bot.log"
+
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+)
+
+# امکان تغییر برای تست محلی
+API_BASE = os.environ.get("EITAA_API_BASE", "https://eitaayar.ir/api").rstrip("/")
+
+VOID_TAGS = {
+    "br", "img", "hr", "meta", "link", "input", "area", "base",
+    "col", "embed", "param", "source", "track", "wbr",
+}
+
+DEFAULT_CONFIG = {
+    "token": "",
+    "target_chat_id": "",
+    "own_channel": "",
+    "sources": [
+        {"id": "asrebafgh", "title": "عصر بافق"},
+        {"id": "bafgheman", "title": "بافق من"},
+        {"id": "akhbarrozbafq", "title": "اخبار روز بافق"},
+        {"id": "bafghpublic", "title": "فرمانداری بافق"},
+    ],
+    "poll_interval_minutes": 10,
+    "first_run_hours": 3,
+    "max_age_hours": 72,
+    "max_posts_per_run": 25,
+    "max_message_chars": 3900,
+    "dedupe_days": 7,
+    "min_text_chars": 20,
+    "include_photos": False,
+    "blocked_keywords": [],
+    "strip_patterns": [],
+    "message_template": "📰 **{source}**\n\n{text}\n\n🔗 [مشاهده در {source}]({link})",
+}
+
+log = logging.getLogger("bafq")
+
+
+# --------------------------------------------------------------------------
+# ابزارهای عمومی
+# --------------------------------------------------------------------------
+def setup_logging(verbose: bool = False) -> None:
+    level = logging.DEBUG if verbose else logging.INFO
+    log.setLevel(level)
+    log.handlers.clear()
+
+    fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", "%Y-%m-%d %H:%M:%S")
+
+    sh = logging.StreamHandler(sys.stdout)
+    sh.setFormatter(fmt)
+    log.addHandler(sh)
+
+    try:
+        fh = logging.FileHandler(LOG_PATH, encoding="utf-8")
+        fh.setFormatter(fmt)
+        log.addHandler(fh)
+    except OSError:
+        pass
+
+
+def load_json(path: Path, default):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+    except (json.JSONDecodeError, OSError) as exc:
+        log.error("خواندن %s ممکن نشد: %s", path.name, exc)
+        return default
+
+
+def save_json(path: Path, obj) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def load_config() -> dict:
+    cfg = dict(DEFAULT_CONFIG)
+    user = load_json(CONFIG_PATH, {})
+    if not isinstance(user, dict):
+        user = {}
+    cfg.update(user)
+
+    # متغیرهای محیطی بر فایل اولویت دارند (برای GitHub Actions)
+    if os.environ.get("EITAA_TOKEN"):
+        cfg["token"] = os.environ["EITAA_TOKEN"].strip()
+    if os.environ.get("EITAA_CHAT_ID"):
+        cfg["target_chat_id"] = os.environ["EITAA_CHAT_ID"].strip()
+    return cfg
+
+
+# --------------------------------------------------------------------------
+# شبکه
+# --------------------------------------------------------------------------
+def http_get(url: str, timeout: int = 30, retries: int = 3) -> str:
+    last_error: Exception | None = None
+    for attempt in range(retries):
+        try:
+            req = urllib.request.Request(
+                url,
+                headers={
+                    "User-Agent": USER_AGENT,
+                    "Accept": "text/html,application/xhtml+xml",
+                    "Accept-Language": "fa-IR,fa;q=0.9,en;q=0.7",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read().decode("utf-8", "replace")
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+            if attempt < retries - 1:
+                time.sleep(2 + 2 * attempt)
+    raise RuntimeError(f"دریافت {url} ناموفق بود: {last_error}")
+
+
+def http_post_json(url: str, payload: dict, timeout: int = 60, retries: int = 2):
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    last_error: Exception | None = None
+    for attempt in range(retries):
+        try:
+            req = urllib.request.Request(
+                url,
+                data=body,
+                headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8", "replace")
+                try:
+                    return json.loads(raw)
+                except json.JSONDecodeError:
+                    return {"ok": True, "raw": raw}
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:300]
+            last_error = RuntimeError(f"HTTP {exc.code}: {detail}")
+            if 400 <= exc.code < 500:
+                break
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+        if attempt < retries - 1:
+            time.sleep(3)
+    raise RuntimeError(f"ارسال به {url} ناموفق بود: {last_error}")
+
+
+# --------------------------------------------------------------------------
+# استخراج پست‌ها از صفحه‌ی عمومی کانال
+# --------------------------------------------------------------------------
+class ChannelPageParser(HTMLParser):
+    """صفحه‌ی eitaa.com/<channel> ساختاری شبیه پیش‌نمایش وب تلگرام دارد."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.stack: list[str] = []
+        self.posts: list[dict] = []
+        self._cur: dict | None = None
+        self._cur_depth = 0
+        self._text_depth = 0
+
+    # -- internals ------------------------------------------------------
+    def _finalize(self) -> None:
+        cur = self._cur
+        self._cur = None
+        self._cur_depth = 0
+        self._text_depth = 0
+        if not cur:
+            return
+
+        text = "".join(cur["text"])
+        text = text.replace("\r", "")
+        text = re.sub(r"[ \t]+\n", "\n", text)
+        text = re.sub(r"\n{3,}", "\n\n", text).strip()
+
+        href = cur["href"] or ""
+        if href.startswith("/"):
+            href = "https://eitaa.com" + href
+
+        post_id = None
+        match = re.search(r"/(\d+)(?:\?.*)?$", href)
+        if match:
+            post_id = int(match.group(1))
+
+        dt = None
+        if cur["dt"]:
+            try:
+                dt = datetime.fromisoformat(cur["dt"].replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                dt = dt.astimezone(timezone.utc)
+            except ValueError:
+                dt = None
+
+        if post_id is None or not text and not cur["photos"]:
+            return
+
+        self.posts.append(
+            {
+                "id": post_id,
+                "href": href,
+                "dt": dt,
+                "text": text,
+                "photos": cur["photos"],
+            }
+        )
+
+    # -- HTMLParser API -------------------------------------------------
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        attributes = {k: (v or "") for k, v in attrs}
+        cls = attributes.get("class", "")
+
+        if tag not in VOID_TAGS:
+            self.stack.append(tag)
+
+        if tag == "div" and "js-widget_message_wrap" in cls and self._cur is None:
+            self._cur = {"text": [], "photos": [], "href": None, "dt": None}
+            self._cur_depth = len(self.stack)
+            return
+
+        if self._cur is None:
+            return
+
+        if tag == "div" and "js-message_text" in cls and self._text_depth == 0:
+            self._text_depth = len(self.stack)
+        elif tag == "br" and self._text_depth:
+            self._cur["text"].append("\n")
+        elif tag == "a":
+            if "etme_widget_message_date" in cls and not self._cur["href"]:
+                self._cur["href"] = attributes.get("href")
+            elif "etme_widget_message_photo_wrap" in cls:
+                self._cur["photos"].append(attributes.get("href"))
+        elif tag == "time" and not self._cur["dt"]:
+            self._cur["dt"] = attributes.get("datetime")
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if self._cur is not None:
+            depth = len(self.stack)
+            if self._text_depth and depth == self._text_depth and tag == "div":
+                self._text_depth = 0
+            if self._cur_depth and depth == self._cur_depth and tag == "div":
+                self._finalize()
+        if tag not in VOID_TAGS and self.stack:
+            self.stack.pop()
+
+    def handle_data(self, data):
+        if self._cur is not None and self._text_depth:
+            self._cur["text"].append(data)
+
+
+def parse_channel_page(html_text: str) -> list[dict]:
+    parser = ChannelPageParser()
+    parser.feed(html_text)
+    parser.close()
+    posts = [p for p in parser.posts if p.get("dt")]
+    posts.sort(key=lambda p: (p["dt"], p["id"]))
+    return posts
+
+
+# --------------------------------------------------------------------------
+# متن، هش و تشخیص تکرار
+# --------------------------------------------------------------------------
+URL_RE = re.compile(r"https?://\S+")
+
+
+def normalize_text(text: str) -> str:
+    text = URL_RE.sub(" ", text)
+    for ch in ("\u200c", "\u200d", "\u200e", "\u200f", "\ufeff"):
+        text = text.replace(ch, "")
+    text = re.sub(r"[^\w\u0600-\u06FF]+", " ", text.lower(), flags=re.UNICODE)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def content_hash(text: str) -> str:
+    return hashlib.sha1(normalize_text(text).encode("utf-8")).hexdigest()[:16]
+
+
+def prefix_key(text: str, size: int = 70) -> str:
+    return normalize_text(text)[:size]
+
+
+# --------------------------------------------------------------------------
+# ساخت و ارسال پیام
+# --------------------------------------------------------------------------
+def compose_message(post: dict, source_title: str, cfg: dict) -> str:
+    limit = int(cfg.get("max_message_chars", 3900))
+    link = post["href"]
+    text = post["text"].strip()
+
+    template = cfg.get("message_template") or DEFAULT_CONFIG["message_template"]
+    overhead = len(template.format(source=source_title, text="", link=link))
+    room = max(200, limit - overhead)
+
+    if len(text) > room:
+        text = text[: room - 20].rstrip() + " …"
+
+    return template.format(source=source_title, text=text, link=link)
+
+
+def send_to_channel(cfg: dict, text: str) -> tuple[bool, dict | str]:
+    token = (cfg.get("token") or "").strip()
+    chat_id = (cfg.get("target_chat_id") or "").strip()
+    if not token or not chat_id:
+        return False, "توکن یا آیدی کانال تنظیم نشده است"
+
+    url = f"{API_BASE}/{token}/sendMessage"
+    try:
+        result = http_post_json(url, {"chat_id": chat_id, "text": text})
+    except Exception as exc:  # noqa: BLE001
+        return False, str(exc)
+
+    ok = bool(result.get("ok")) or str(result.get("result", "")).lower() == "success"
+    return ok, result
+
+
+# --------------------------------------------------------------------------
+# منطق اصلی
+# --------------------------------------------------------------------------
+def clean_text(text: str, cfg: dict) -> str:
+    text = text.replace("\ufeff", "").replace("\u200b", "")
+    for pattern in cfg.get("strip_patterns") or []:
+        try:
+            text = re.sub(pattern, "", text, flags=re.MULTILINE)
+        except re.error as exc:
+            log.warning("الگوی نامعتبر %r: %s", pattern, exc)
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def collect_new_posts(
+    cfg: dict, state: dict, now: datetime, window_hours: float | None = None
+) -> tuple[list[dict], dict]:
+    """پست‌های تازه را برمی‌گرداند؛ state را تغییر نمی‌دهد.
+
+    خروجی: (فهرست پست‌ها، بیشترین شناسه‌ی دیده‌شده به ازای هر کانال)
+    """
+    sources = cfg.get("sources") or []
+    max_age = timedelta(hours=float(cfg.get("max_age_hours", 72)))
+    first_run = timedelta(hours=float(cfg.get("first_run_hours", 3)))
+    window = timedelta(hours=window_hours) if window_hours is not None else None
+    blocked = [k for k in (cfg.get("blocked_keywords") or []) if k]
+    required = [k for k in (cfg.get("require_keywords") or []) if k]
+    min_chars = int(cfg.get("min_text_chars", 0))
+
+    last_seen = state.get("last_seen") or {}
+    collected: list[dict] = []
+    channel_max: dict[str, int] = {}
+
+    for source in sources:
+        channel = str(source.get("id") or "").strip().lstrip("@")
+        if not channel:
+            continue
+        title = source.get("title") or channel
+
+        try:
+            page = http_get(f"https://eitaa.com/{channel}")
+            posts = parse_channel_page(page)
+        except Exception as exc:  # noqa: BLE001
+            log.error("کانال %s خوانده نشد: %s", channel, exc)
+            continue
+
+        if not posts:
+            log.warning("کانال %s: هیچ پستی پیدا نشد (تغییر ساختار صفحه؟)", channel)
+            continue
+
+        channel_max[channel] = max(p["id"] for p in posts)
+        known_id = int(last_seen.get(channel, 0) or 0)
+
+        if window is not None:
+            fresh = [p for p in posts if p["dt"] and p["dt"] >= now - window]
+        elif known_id:
+            fresh = [p for p in posts if p["id"] > known_id]
+        else:
+            fresh = [p for p in posts if p["dt"] and p["dt"] >= now - first_run]
+
+        for post in fresh:
+            if post["dt"] and now - post["dt"] > max_age:
+                continue
+            post["text"] = clean_text(post["text"], cfg)
+            if blocked and any(k in post["text"] for k in blocked):
+                continue
+            if required and not any(k in post["text"] for k in required):
+                continue
+            if len(post["text"]) < min_chars and not (
+                cfg.get("include_photos") and post["photos"]
+            ):
+                continue
+            post["source_id"] = channel
+            post["source_title"] = title
+            collected.append(post)
+
+    collected.sort(key=lambda p: (p["dt"], p["source_id"], p["id"]))
+    return collected, channel_max
+
+
+def dedupe(posts: list[dict], state: dict, cfg: dict) -> list[dict]:
+    days = float(cfg.get("dedupe_days", 7))
+    cutoff = time.time() - days * 86400
+    history = [h for h in state.get("posted", []) if float(h.get("t", 0)) >= cutoff]
+
+    seen_hashes = {h["h"] for h in history}
+    seen_prefixes = {h.get("p", "") for h in history if h.get("p")}
+
+    result = []
+    for post in posts:
+        digest = content_hash(post["text"])
+        key = prefix_key(post["text"])
+        if digest in seen_hashes or (key and key in seen_prefixes):
+            log.debug("تکراری رد شد: %s", post["href"])
+            continue
+        seen_hashes.add(digest)
+        if key:
+            seen_prefixes.add(key)
+        post["_hash"] = digest
+        post["_prefix"] = key
+        result.append(post)
+
+    state["posted"] = history
+    return result
+
+
+def remember(state: dict, post: dict) -> None:
+    state.setdefault("posted", []).append(
+        {"h": post["_hash"], "p": post.get("_prefix", ""), "t": int(time.time()), "u": post["href"]}
+    )
+
+
+def run_once(cfg: dict, dry_run: bool = False, backfill_hours: float | None = None) -> int:
+    state = load_json(STATE_PATH, {})
+    if not isinstance(state, dict):
+        state = {}
+    state.setdefault("last_seen", {})
+    state.setdefault("posted", [])
+
+    if not dry_run and not (
+        (cfg.get("token") or "").strip() and (cfg.get("target_chat_id") or "").strip()
+    ):
+        log.error("توکن ربات یا آیدی کانال تنظیم نشده است؛ ابتدا config.json را کامل کنید.")
+        return 0
+
+    now = datetime.now(timezone.utc)
+    posts, channel_max = collect_new_posts(cfg, state, now, window_hours=backfill_hours)
+    posts = dedupe(posts, state, cfg)
+
+    cap = int(cfg.get("max_posts_per_run", 25))
+    if len(posts) > cap:
+        log.warning("%d خبر جدید بود؛ فعلاً %d مورد اول پردازش می‌شود.", len(posts), cap)
+        posts = posts[:cap]
+
+    if not posts:
+        log.info("خبر جدیدی نیست.")
+        if not dry_run:
+            for channel, post_id in channel_max.items():
+                state["last_seen"][channel] = post_id
+            save_json(STATE_PATH, state)
+        return 0
+
+    log.info("%d خبر جدید پیدا شد.", len(posts))
+    sent = 0
+    posted_ids: dict[str, int] = {}
+
+    for post in posts:
+        message = compose_message(post, post["source_title"], cfg)
+        if dry_run:
+            print("\n" + "=" * 70)
+            print(message)
+            print("=" * 70)
+            sent += 1
+            continue
+
+        ok, result = send_to_channel(cfg, message)
+        if ok:
+            sent += 1
+            remember(state, post)
+            posted_ids[post["source_id"]] = max(
+                posted_ids.get(post["source_id"], 0), post["id"]
+            )
+            state["last_seen"][post["source_id"]] = posted_ids[post["source_id"]]
+            save_json(STATE_PATH, state)
+            log.info("ارسال شد: %s (%s)", post["href"], post["source_title"])
+        else:
+            log.error("ارسال ناموفق %s → %s", post["href"], result)
+            if "توکن" in str(result) or "401" in str(result) or "403" in str(result):
+                log.error("مشکل توکن/دسترسی؛ این اجرا متوقف شد.")
+                break
+
+    if dry_run:
+        log.info("حالت آزمایشی: %d خبر نمایش داده شد (چیزی ارسال نشد).", sent)
+        return sent
+
+    # برای کانال‌هایی که خبری برایشان ارسال نشد، نشانگر را جلو می‌بریم
+    for channel, post_id in channel_max.items():
+        if channel not in posted_ids:
+            state["last_seen"][channel] = max(int(state["last_seen"].get(channel, 0)), post_id)
+
+    save_json(STATE_PATH, state)
+    log.info("پایان: %d از %d خبر ارسال شد.", sent, len(posts))
+    return sent
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="جمع‌آور اخبار بافق برای کانال ایتا")
+    parser.add_argument("--once", action="store_true", help="یک بار اجرا (مناسب زمان‌بندی)")
+    parser.add_argument("--loop", action="store_true", help="اجرای دائمی")
+    parser.add_argument("--dry-run", action="store_true", help="فقط نمایش، بدون ارسال")
+    parser.add_argument("--test-send", action="store_true", help="ارسال پیام آزمایشی")
+    parser.add_argument("--backfill-hours", type=float, default=None, help="نمایش خبرهای N ساعت گذشته")
+    parser.add_argument("--verbose", action="store_true", help="لاگ کامل")
+    args = parser.parse_args()
+
+    setup_logging(args.verbose)
+    cfg = load_config()
+
+    if args.test_send:
+        text = "✅ اتصال ربات به کانال برقرار است.\nاین یک پیام آزمایشی از جمع‌آور اخبار بافق است."
+        ok, result = send_to_channel(cfg, text)
+        print("نتیجه:", result)
+        return 0 if ok else 1
+
+    if args.dry_run or args.backfill_hours is not None:
+        run_once(cfg, dry_run=True, backfill_hours=args.backfill_hours)
+        return 0
+
+    if args.loop:
+        interval = max(1, int(cfg.get("poll_interval_minutes", 10)))
+        log.info("شروع حلقه؛ هر %d دقیقه.", interval)
+        while True:
+            try:
+                run_once(cfg)
+            except Exception as exc:  # noqa: BLE001
+                log.exception("خطای غیرمنتظره: %s", exc)
+            time.sleep(interval * 60)
+
+    run_once(cfg)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
