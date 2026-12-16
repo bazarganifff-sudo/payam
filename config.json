@@ -1,0 +1,33 @@
+{
+  "token": "",
+  "target_chat_id": "",
+  "own_channel": "@bafq_news",
+  "sources": [
+    { "id": "asrebafgh", "title": "عصر بافق" },
+    { "id": "bafgheman", "title": "بافق من" },
+    { "id": "akhbarrozbafq", "title": "اخبار روز بافق" },
+    { "id": "bafghpublic", "title": "فرمانداری بافق" }
+  ],
+  "poll_interval_minutes": 10,
+  "first_run_hours": 3,
+  "max_age_hours": 72,
+  "max_posts_per_run": 25,
+  "max_message_chars": 3900,
+  "dedupe_days": 7,
+  "min_text_chars": 20,
+  "include_photos": false,
+  "blocked_keywords": [],
+  "require_keywords": [],
+  "strip_patterns": [
+    "^بافقِ من؛ صدای مردم، نه جناح‌ها\\.$",
+    "^#بافق_من$",
+    "^#رسانه_مردمی$",
+    "^@bafgheman$",
+    "^در اینستاگرام$",
+    "^@zabihkargaran$",
+    "^📲 اخبار روز بافق \\| رسانه‌ای برای مردم$",
+    "^🔗 @akhbarrozbafq$",
+    "^📬 @Adminakhbarrozbafq$"
+  ],
+  "message_template": "**{source}**\n\n{text}\n\n[مشاهده در {source}]({link})"
+}
