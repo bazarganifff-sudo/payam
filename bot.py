@@ -359,16 +359,32 @@ def send_to_channel(cfg: dict, text: str) -> tuple[bool, dict | str]:
 # منطق اصلی
 # --------------------------------------------------------------------------
 def clean_text(text: str, cfg: dict) -> str:
-    text = text.replace("\ufeff", "").replace("\u200b", "")
+    """پاک‌سازی متن خبر و حذف امضاها و تبلیغات کانال‌ها."""
+    text = text.replace("\ufeff", "").replace("\u200b", "").replace("\r", "")
+    text = re.sub(r"(?im)^\s*svg\s*$", "", text)
+
     for pattern in cfg.get("strip_patterns") or []:
         try:
             text = re.sub(pattern, "", text, flags=re.MULTILINE)
         except re.error as exc:
             log.warning("الگوی نامعتبر %r: %s", pattern, exc)
-    text = re.sub(r"[ \t]+\n", "\n", text)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()
 
+    # حذف تبلیغ کانال‌های دیگر و دعوت به عضویت؛ از محل شروع تبلیغ تا انتهای خبر
+    promo_patterns = [
+        r"(?is)\s*(?:کانال|کانــــال)\s+.{0,120}?(?:در ایتا|در پیام‌رسان ایتا|عضویت در کانال).*$",
+        r"(?is)\s*کان[ـ‌]{2,}.{0,180}$",
+        r"(?is)\s*(?:برای عضویت|جهت عضویت|عضویت در|ارتباط با ادمین|ارسال سوژه به|تبلیغات و ارتباط).*$",
+    ]
+    for pattern in promo_patterns:
+        text = re.sub(pattern, "", text)
+
+    text = re.sub(r"(?is)\s*(?:https?://\S+|@[A-Za-z0-9_]{3,})\s*$", "", text)
+    text = re.sub(r"(?m)^\s*[@#][A-Za-z0-9_آ-ی]+\s*$", "", text)
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r" *\n *", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    text = re.sub(r" {2,}", " ", text)
+    return text.strip(" \n|ـ-")
 
 def collect_new_posts(
     cfg: dict, state: dict, now: datetime, window_hours: float | None = None
