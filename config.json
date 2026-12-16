@@ -3,10 +3,22 @@
   "target_chat_id": "",
   "own_channel": "@bafq_news",
   "sources": [
-    { "id": "asrebafgh", "title": "عصر بافق" },
-    { "id": "bafgheman", "title": "بافق من" },
-    { "id": "akhbarrozbafq", "title": "اخبار روز بافق" },
-    { "id": "bafghpublic", "title": "فرمانداری بافق" }
+    {
+      "id": "asrebafgh",
+      "title": "عصر بافق"
+    },
+    {
+      "id": "bafgheman",
+      "title": "بافق من"
+    },
+    {
+      "id": "akhbarrozbafq",
+      "title": "اخبار روز بافق"
+    },
+    {
+      "id": "bafghpublic",
+      "title": "فرمانداری بافق"
+    }
   ],
   "poll_interval_minutes": 10,
   "first_run_hours": 3,
@@ -29,5 +41,5 @@
     "^🔗 @akhbarrozbafq$",
     "^📬 @Adminakhbarrozbafq$"
   ],
-  "message_template": "**{source}**\n\n{text}\n\n[مشاهده در {source}]({link})"
+  "message_template": "📰 {source}\n\n{text}\n\n🔗 مشاهده خبر:\n{link}"
 }
