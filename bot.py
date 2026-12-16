@@ -350,7 +350,7 @@ def parse_rss_feed(xml_text: str) -> list[dict]:
         clean_summary = re.sub(r"<[^>]+>", " ", summary)
         clean_summary = re.sub(r"\s+", " ", clean_summary).strip()
         text = (title + ("\n\n" + clean_summary if clean_summary and clean_summary != title else "")).strip()
-        numeric_id = int(hashlib.sha1(link.encode("utf-8")).hexdigest()[:12], 16)
+        numeric_id = int(dt.timestamp())
         posts.append({"id": numeric_id, "href": link, "dt": dt, "text": text, "photos": []})
     posts.sort(key=lambda p: (p["dt"], p["id"]))
     return posts
