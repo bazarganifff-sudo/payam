@@ -451,6 +451,7 @@ def collect_new_posts(
     خروجی: (فهرست پست‌ها، بیشترین شناسه‌ی دیده‌شده به ازای هر کانال)
     """
     sources = cfg.get("sources") or []
+    log.info("تعداد منابع تنظیم‌شده: %d", len(sources))
     max_age = timedelta(hours=float(cfg.get("max_age_hours", 72)))
     first_run = timedelta(hours=float(cfg.get("first_run_hours", 3)))
     window = timedelta(hours=window_hours) if window_hours is not None else None
@@ -467,6 +468,8 @@ def collect_new_posts(
         if not channel:
             continue
         title = source.get("title") or channel
+        source_type = str(source.get("type", "eitaa")).lower()
+        log.info("بررسی منبع: %s (%s)", title, source_type)
 
         try:
             if str(source.get("type", "eitaa")).lower() == "rss":
@@ -478,6 +481,7 @@ def collect_new_posts(
             else:
                 page = http_get(f"https://eitaa.com/{channel}")
                 posts = parse_channel_page(page)
+            log.info("منبع %s: تعداد مطالب استخراج‌شده: %d", title, len(posts))
         except Exception as exc:  # noqa: BLE001
             log.error("کانال %s خوانده نشد: %s", channel, exc)
             continue
@@ -488,6 +492,8 @@ def collect_new_posts(
 
         channel_max[channel] = max(p["id"] for p in posts)
         known_id = int(last_seen.get(channel, 0) or 0)
+
+        log.info("منبع %s: آخرین شناسه ثبت‌شده: %s", title, known_id)
 
         if window is not None:
             fresh = [p for p in posts if p["dt"] and p["dt"] >= now - window]
