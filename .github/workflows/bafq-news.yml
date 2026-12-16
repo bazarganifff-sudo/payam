@@ -1,0 +1,51 @@
+name: Bafq News Bot
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: bafq-news-bot
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Restore bot state
+        uses: actions/cache/restore@v4
+        with:
+          path: state.json
+          key: bafq-news-state-${{ github.run_id }}
+          restore-keys: |
+            bafq-news-state-
+
+      - name: Initialize state if missing
+        run: |
+          python -c "import json, pathlib; p=pathlib.Path('state.json'); p.exists() or p.write_text(json.dumps({'last_seen': {}, 'posted': []}), encoding='utf-8')"
+
+      - name: Run news bot
+        env:
+          EITAA_TOKEN: ${{ secrets.EITAA_TOKEN }}
+          EITAA_CHAT_ID: ${{ secrets.EITAA_CHAT_ID }}
+        run: python bot.py --once
+
+      - name: Save bot state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state.json
+          key: bafq-news-state-${{ github.run_id }}
