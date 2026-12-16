@@ -1,6 +1,6 @@
 {
-  "token": "",
-  "target_chat_id": "",
+  "token": "bot424818:5b59356d-fbd5-4213-b0b3-0879ef465baf",
+  "target_chat_id": "11329551",
   "own_channel": "@bafq_news",
   "sources": [
     {
@@ -29,6 +29,11 @@
       "title": "افق بافق",
       "type": "rss",
       "feed_url": "https://ofoghbafgh.ir/rss"
+    },
+	{
+    "id": "marsous_bm",
+    "title": "مرصوص",
+    "type": "eitaa"
     }
   ],
   "poll_interval_minutes": 10,
@@ -52,5 +57,5 @@
     "^🔗 @akhbarrozbafq$",
     "^📬 @Adminakhbarrozbafq$"
   ],
-  "message_template": "📰 {source}\n\n{text}\n\n🔗 مشاهده خبر:\n{link}"
+  "message_template": "**{source}**\n\n{text}\n\n[مشاهده در {source}]({link})"
 }
