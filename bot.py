@@ -31,8 +31,6 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
-import xml.etree.ElementTree as ET
-from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -302,61 +300,6 @@ def parse_channel_page(html_text: str) -> list[dict]:
 
 
 # --------------------------------------------------------------------------
-# دریافت خبر از خوراک RSS سایت‌ها
-# --------------------------------------------------------------------------
-def parse_rss_feed(xml_text: str) -> list[dict]:
-    """استخراج خبرها از RSS یا Atom بدون نیاز به کتابخانه خارجی."""
-    try:
-        root = ET.fromstring(xml_text)
-    except ET.ParseError as exc:
-        raise RuntimeError(f"ساختار RSS معتبر نیست: {exc}")
-
-    def local_name(tag: str) -> str:
-        return tag.rsplit("}", 1)[-1].lower()
-
-    items = [el for el in root.iter() if local_name(el.tag) in ("item", "entry")]
-    posts = []
-    for item in items:
-        fields = {}
-        for child in list(item):
-            name = local_name(child.tag)
-            if name not in fields:
-                fields[name] = child
-
-        def value(name: str) -> str:
-            el = fields.get(name)
-            return "".join(el.itertext()).strip() if el is not None else ""
-
-        link = value("link")
-        link_el = fields.get("link")
-        if link_el is not None and not link and link_el.attrib.get("href"):
-            link = link_el.attrib["href"]
-        title = value("title")
-        summary = value("encoded") or value("description") or value("summary") or value("content")
-        raw_date = value("pubdate") or value("published") or value("updated") or value("date")
-        if not link or not (title or summary) or not raw_date:
-            continue
-        dt = None
-        try:
-            dt = parsedate_to_datetime(raw_date)
-        except (TypeError, ValueError):
-            try:
-                dt = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
-            except ValueError:
-                continue
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        dt = dt.astimezone(timezone.utc)
-        clean_summary = re.sub(r"<[^>]+>", " ", summary)
-        clean_summary = re.sub(r"\s+", " ", clean_summary).strip()
-        text = (title + ("\n\n" + clean_summary if clean_summary and clean_summary != title else "")).strip()
-        numeric_id = int(dt.timestamp())
-        posts.append({"id": numeric_id, "href": link, "dt": dt, "text": text, "photos": []})
-    posts.sort(key=lambda p: (p["dt"], p["id"]))
-    return posts
-
-
-# --------------------------------------------------------------------------
 # متن، هش و تشخیص تکرار
 # --------------------------------------------------------------------------
 URL_RE = re.compile(r"https?://\S+")
@@ -415,34 +358,108 @@ def send_to_channel(cfg: dict, text: str) -> tuple[bool, dict | str]:
 # --------------------------------------------------------------------------
 # منطق اصلی
 # --------------------------------------------------------------------------
-def clean_text(text: str, cfg: dict) -> str:
-    """پاک‌سازی متن خبر و حذف امضاها و تبلیغات کانال‌ها."""
-    text = text.replace("\ufeff", "").replace("\u200b", "").replace("\r", "")
-    text = re.sub(r"(?im)^\s*svg\s*$", "", text)
 
+
+def clean_text(text: str, cfg: dict) -> str:
+    text = text.replace("\ufeff", "").replace("\u200b", "")
+
+    # حذف الگوهای تعریف‌شده در config
     for pattern in cfg.get("strip_patterns") or []:
         try:
             text = re.sub(pattern, "", text, flags=re.MULTILINE)
         except re.error as exc:
             log.warning("الگوی نامعتبر %r: %s", pattern, exc)
 
-    # حذف تبلیغ کانال‌های دیگر و دعوت به عضویت؛ از محل شروع تبلیغ تا انتهای خبر
-    promo_patterns = [
-        r"(?is)\s*(?:کانال|کانــــال)\s+.{0,120}?(?:در ایتا|در پیام‌رسان ایتا|عضویت در کانال).*$",
-        r"(?is)\s*کان[ـ‌]{2,}.{0,180}$",
-        r"(?is)\s*(?:برای عضویت|جهت عضویت|عضویت در|ارتباط با ادمین|ارسال سوژه به|تبلیغات و ارتباط).*$",
+    # حذف امضاها و شناسه‌های تبلیغاتی کانال‌ها
+    remove_patterns = [
+        r"^\s*✅?\s*با بافق آنلاین به‌روز باشید.*$",
+        r"^\s*💠?\s*@Bafghonline\s*$",
+        r"^\s*#کانال_خبری_افق_بافق\s*$",
+        r"^\s*🆔?\s*@ofoghbafgh\s*$",
+        r"^\s*🆔?\s*@ofogh_bafgh\s*$",
+        r"^\s*@marsous_bm\s*$",
+        r"^\s*ارتباط با ادمین\s*$",
+        r"^\s*@yazdiribnews\s*$",
+
+        # تبلیغات و معرفی کانال بقچه صوت
+        r"^\s*🔹?\s*صوت[‌\s]*های[‌\s]*نهج[‌\s\-]*البلاغه[‌\s]*ای.*$",
+        r"^\s*@boqche_sout\s*$",
+        r"^\s*📚?\s*بقچه صوت\s*🎙?\s*$",
+
+        # معرفی کانال اخبار رسمی استان یزد
+        r"^\s*📣?\s*کانال اخبار رسمی استان یزد.*$",
     ]
-    for pattern in promo_patterns:
-        text = re.sub(pattern, "", text)
 
-    text = re.sub(r"(?is)\s*(?:https?://\S+|@[A-Za-z0-9_]{3,})\s*$", "", text)
-    text = re.sub(r"(?m)^\s*[@#][A-Za-z0-9_آ-ی]+\s*$", "", text)
-    text = re.sub(r"[ \t]+", " ", text)
-    text = re.sub(r" *\n *", "\n", text)
+    for pattern in remove_patterns:
+        text = re.sub(
+            pattern,
+            "",
+            text,
+            flags=re.MULTILINE | re.IGNORECASE
+        )
+
+    # حذف امضای روابط عمومی پادآزما از انتهای خبر
+    company_signature = re.search(
+        r"^\s*روابط عمومی\s*\r?\n\s*شرکت پایشگران دقیق به آزما چغارت",
+        text,
+        flags=re.MULTILINE | re.IGNORECASE
+    )
+
+    if company_signature:
+        text = text[:company_signature.start()]
+    # حذف امضای روابط عمومی شرکت صنایع معدنی نوظهور کویر بافق
+    text = re.sub(
+        r'^\s*روابط عمومی شرکت صنایع معدنی نوظهور کویر بافق\s*$',
+        '',
+        text,
+        flags=re.MULTILINE | re.IGNORECASE
+    )
+    # حذف بخش‌های تبلیغاتی انتهای پیام
+    ad_markers = [
+        r"^\s*لینک کانال درپیام رسان ایتا\s*:",
+        r"^\s*به خانواده بزرگ قانون طلایی ماه",
+        r"^\s*📻 بقچه صوت همراهت باشه",
+    ]
+
+    for pattern in ad_markers:
+        match = re.search(pattern, text, flags=re.MULTILINE | re.IGNORECASE)
+        if match:
+            text = text[:match.start()]
+            break
+
+    # مرتب‌سازی فاصله‌ها و خطوط خالی
+    text = re.sub(r"[ \t]+\n", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
-    text = re.sub(r" {2,}", " ", text)
-    return text.strip(" \n|ـ-")
 
+    return text.strip()
+
+
+def should_skip_post(text: str) -> bool:
+    """حذف پیام‌های تبلیغاتی و سرگرمیِ غیرخبری."""
+
+    t = text.strip().lower()
+
+    # تبلیغات و محتوای سرگرمی مشخص
+    reject_patterns = [
+        r"باران و دلتنگی",
+        r"آهنگ زیبای بارون",
+        r"یک آهنگ زیبا، یک حس ناب",
+        r"ضدیخ خالص‌تر داخل رادیاتور",
+    ]
+
+    for pattern in reject_patterns:
+        if re.search(pattern, t):
+            return True
+
+    # تبلیغ مرکز خرید نگین سبز؛ فقط پیام تبلیغاتی آن حذف شود
+    if (
+        "مرکز خرید نگین سبز" in t
+        and ("روابط عمومی و امور فرهنگی" in t or "joinchat" in t)
+    ):
+        return True
+
+    return False
+    
 def collect_new_posts(
     cfg: dict, state: dict, now: datetime, window_hours: float | None = None
 ) -> tuple[list[dict], dict]:
@@ -451,7 +468,6 @@ def collect_new_posts(
     خروجی: (فهرست پست‌ها، بیشترین شناسه‌ی دیده‌شده به ازای هر کانال)
     """
     sources = cfg.get("sources") or []
-    log.info("تعداد منابع تنظیم‌شده: %d", len(sources))
     max_age = timedelta(hours=float(cfg.get("max_age_hours", 72)))
     first_run = timedelta(hours=float(cfg.get("first_run_hours", 3)))
     window = timedelta(hours=window_hours) if window_hours is not None else None
@@ -468,20 +484,10 @@ def collect_new_posts(
         if not channel:
             continue
         title = source.get("title") or channel
-        source_type = str(source.get("type", "eitaa")).lower()
-        log.info("بررسی منبع: %s (%s)", title, source_type)
 
         try:
-            if str(source.get("type", "eitaa")).lower() == "rss":
-                feed_url = str(source.get("feed_url") or "").strip()
-                if not feed_url:
-                    raise RuntimeError("آدرس RSS تنظیم نشده است")
-                page = http_get(feed_url)
-                posts = parse_rss_feed(page)
-            else:
-                page = http_get(f"https://eitaa.com/{channel}")
-                posts = parse_channel_page(page)
-            log.info("منبع %s: تعداد مطالب استخراج‌شده: %d", title, len(posts))
+            page = http_get(f"https://eitaa.com/{channel}")
+            posts = parse_channel_page(page)
         except Exception as exc:  # noqa: BLE001
             log.error("کانال %s خوانده نشد: %s", channel, exc)
             continue
@@ -492,8 +498,6 @@ def collect_new_posts(
 
         channel_max[channel] = max(p["id"] for p in posts)
         known_id = int(last_seen.get(channel, 0) or 0)
-
-        log.info("منبع %s: آخرین شناسه ثبت‌شده: %s", title, known_id)
 
         if window is not None:
             fresh = [p for p in posts if p["dt"] and p["dt"] >= now - window]
@@ -506,6 +510,18 @@ def collect_new_posts(
             if post["dt"] and now - post["dt"] > max_age:
                 continue
             post["text"] = clean_text(post["text"], cfg)
+            # از کانال مرصوص فقط پیام‌های دارای دونقطه دریافت شود
+            if channel == "marsous_bm" and not any(
+                mark in post["text"] for mark in (":", "：", "﹕")
+            ):
+                continue
+            if not post["text"]:
+                continue
+
+            if should_skip_post(post["text"]):
+                log.debug("پیام تبلیغاتی یا غیرخبری حذف شد: %s", post.get("link", ""))
+                continue
+
             if blocked and any(k in post["text"] for k in blocked):
                 continue
             if required and not any(k in post["text"] for k in required):
