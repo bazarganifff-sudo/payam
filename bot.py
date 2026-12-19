@@ -23,11 +23,14 @@ import argparse
 import hashlib
 import json
 import logging
+import mimetypes
 import os
 import re
 import sys
 import time
+import uuid
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
@@ -56,10 +59,14 @@ DEFAULT_CONFIG = {
     "target_chat_id": "",
     "own_channel": "",
     "sources": [
-        {"id": "asrebafgh", "title": "عصر بافق"},
-        {"id": "bafgheman", "title": "بافق من"},
-        {"id": "akhbarrozbafq", "title": "اخبار روز بافق"},
-        {"id": "bafghpublic", "title": "فرمانداری بافق"},
+        {"id": "marsous_bm", "title": "مرصوص", "type": "eitaa", "require_photo": True},
+        {"id": "khamenei_irNews", "title": "اخبار منتخب", "type": "telegram", "important_only": True},
+    ],
+    "telegram_important_keywords": [
+        "بیانات", "سخنرانی", "پیام", "دیدار", "بیانیه", "فرمان", "نامه",
+        "مناسبت", "سالگرد", "ولادت", "شهادت", "تسلیت", "تبریک",
+        "تحولات مهم", "مسائل روز", "مواضع", "تأکید", "تاکید", "هشدار",
+        "جنگ", "مذاکرات", "اقتصاد", "امنیت", "انتخابات", "فلسطین", "غزه",
     ],
     "poll_interval_minutes": 10,
     "first_run_hours": 3,
@@ -68,10 +75,10 @@ DEFAULT_CONFIG = {
     "max_message_chars": 3900,
     "dedupe_days": 7,
     "min_text_chars": 20,
-    "include_photos": False,
+    "include_photos": True,
     "blocked_keywords": [],
     "strip_patterns": [],
-    "message_template": "📰 **{source}**\n\n{text}\n\n🔗 [مشاهده در {source}]({link})",
+    "message_template": "**{source}**\n\n{text}",
 }
 
 log = logging.getLogger("bafq")
@@ -154,6 +161,57 @@ def http_get(url: str, timeout: int = 30, retries: int = 3) -> str:
             if attempt < retries - 1:
                 time.sleep(2 + 2 * attempt)
     raise RuntimeError(f"دریافت {url} ناموفق بود: {last_error}")
+
+
+def http_get_binary(url: str, timeout: int = 30, max_bytes: int = 15 * 1024 * 1024):
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": USER_AGENT, "Accept": "image/*,*/*;q=0.8"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = resp.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            raise RuntimeError("حجم تصویر بیش از ۱۵ مگابایت است")
+        content_type = resp.headers.get_content_type()
+    if not content_type.startswith("image/"):
+        raise RuntimeError(f"نشانی رسانه تصویر نیست: {content_type}")
+    return data, content_type
+
+
+def http_post_multipart(
+    url: str, fields: dict, file_field: str, filename: str,
+    file_data: bytes, content_type: str, timeout: int = 60
+):
+    boundary = uuid.uuid4().hex
+    chunks = []
+    for key, value in fields.items():
+        chunks.append(
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="{key}"\r\n\r\n'
+            f"{value}\r\n".encode("utf-8")
+        )
+    chunks.append(
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="{file_field}"; filename="{filename}"\r\n'
+        f"Content-Type: {content_type}\r\n\r\n".encode("utf-8")
+        + file_data + b"\r\n"
+    )
+    chunks.append(f"--{boundary}--\r\n".encode("ascii"))
+    req = urllib.request.Request(
+        url,
+        data=b"".join(chunks),
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": USER_AGENT,
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8", "replace")
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return {"ok": True, "raw": raw}
 
 
 def http_post_json(url: str, payload: dict, timeout: int = 60, retries: int = 2):
@@ -299,6 +357,106 @@ def parse_channel_page(html_text: str) -> list[dict]:
     return posts
 
 
+class TelegramChannelParser(HTMLParser):
+    """استخراج متن، تاریخ، شناسه و تصویر از پیش‌نمایش عمومی تلگرام."""
+
+    def __init__(self, channel: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self.channel = channel
+        self.stack: list[str] = []
+        self.posts: list[dict] = []
+        self._cur: dict | None = None
+        self._cur_depth = 0
+        self._text_depth = 0
+
+    def _finalize(self) -> None:
+        cur = self._cur
+        self._cur = None
+        self._cur_depth = 0
+        self._text_depth = 0
+        if not cur:
+            return
+        text = "".join(cur["text"]).replace("\r", "")
+        text = re.sub(r"[ \t]+\n", "\n", text)
+        text = re.sub(r"\n{3,}", "\n\n", text).strip()
+        match = re.search(r"/(\d+)$", cur.get("data_post", ""))
+        if not match:
+            return
+        post_id = int(match.group(1))
+        dt = None
+        if cur.get("dt"):
+            try:
+                dt = datetime.fromisoformat(cur["dt"].replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                dt = dt.astimezone(timezone.utc)
+            except ValueError:
+                pass
+        if dt is None or (not text and not cur["photos"]):
+            return
+        self.posts.append({
+            "id": post_id,
+            "href": f"https://t.me/{self.channel}/{post_id}",
+            "dt": dt,
+            "text": text,
+            "photos": list(dict.fromkeys(cur["photos"])),
+        })
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        a = {k: (v or "") for k, v in attrs}
+        cls = a.get("class", "")
+        if tag not in VOID_TAGS:
+            self.stack.append(tag)
+
+        if tag == "div" and "js-widget_message_wrap" in cls and self._cur is None:
+            self._cur = {"text": [], "photos": [], "dt": None, "data_post": ""}
+            self._cur_depth = len(self.stack)
+            return
+        if self._cur is None:
+            return
+
+        if tag == "div" and a.get("data-post"):
+            self._cur["data_post"] = a["data-post"]
+        if tag == "div" and "tgme_widget_message_text" in cls:
+            self._text_depth = len(self.stack)
+        elif tag == "br" and self._text_depth:
+            self._cur["text"].append("\n")
+        elif tag == "time" and not self._cur["dt"]:
+            self._cur["dt"] = a.get("datetime")
+
+        if tag == "a" and "tgme_widget_message_photo_wrap" in cls:
+            style = a.get("style", "")
+            photo = re.search(r"url\(['\"]?(.*?)['\"]?\)", style)
+            url = photo.group(1) if photo else a.get("href", "")
+            if url:
+                self._cur["photos"].append(urllib.parse.urljoin("https://t.me", url))
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if self._cur is not None:
+            depth = len(self.stack)
+            if self._text_depth and depth == self._text_depth and tag == "div":
+                self._text_depth = 0
+            if self._cur_depth and depth == self._cur_depth and tag == "div":
+                self._finalize()
+        if tag not in VOID_TAGS and self.stack:
+            self.stack.pop()
+
+    def handle_data(self, data):
+        if self._cur is not None and self._text_depth:
+            self._cur["text"].append(data)
+
+
+def parse_telegram_page(html_text: str, channel: str) -> list[dict]:
+    parser = TelegramChannelParser(channel)
+    parser.feed(html_text)
+    parser.close()
+    posts = [p for p in parser.posts if p.get("dt")]
+    posts.sort(key=lambda p: (p["dt"], p["id"]))
+    return posts
+
+
 # --------------------------------------------------------------------------
 # متن، هش و تشخیص تکرار
 # --------------------------------------------------------------------------
@@ -337,6 +495,34 @@ def compose_message(post: dict, source_title: str, cfg: dict) -> str:
         text = text[: room - 20].rstrip() + " …"
 
     return template.format(source=source_title, text=text, link=link)
+
+
+def send_file_to_channel(cfg: dict, photo_url: str, caption: str) -> tuple[bool, dict | str]:
+    token = (cfg.get("token") or "").strip()
+    chat_id = (cfg.get("target_chat_id") or "").strip()
+    if not token or not chat_id:
+        return False, "توکن یا آیدی کانال تنظیم نشده است"
+    try:
+        data, content_type = http_get_binary(photo_url)
+        filename = Path(urllib.parse.urlparse(photo_url).path).name or "news-image"
+        if "." not in filename:
+            filename += mimetypes.guess_extension(content_type) or ".jpg"
+        url = f"{API_BASE}/{token}/sendFile"
+        result = http_post_multipart(
+            url, {"chat_id": chat_id, "caption": caption},
+            "file", filename, data, content_type
+        )
+        ok = bool(result.get("ok")) or str(result.get("result", "")).lower() == "success"
+        return ok, result
+    except Exception as exc:  # noqa: BLE001
+        return False, str(exc)
+
+
+def send_post_to_channel(cfg: dict, post: dict, text: str) -> tuple[bool, dict | str]:
+    photos = post.get("photos") or []
+    if photos:
+        return send_file_to_channel(cfg, photos[0], text)
+    return send_to_channel(cfg, text)
 
 
 def send_to_channel(cfg: dict, text: str) -> tuple[bool, dict | str]:
@@ -486,8 +672,16 @@ def collect_new_posts(
         title = source.get("title") or channel
 
         try:
-            page = http_get(f"https://eitaa.com/{channel}")
-            posts = parse_channel_page(page)
+            source_type = str(source.get("type") or "eitaa").lower()
+            if source_type == "telegram":
+                page = http_get(f"https://t.me/s/{channel}")
+                posts = parse_telegram_page(page, channel)
+            elif source_type == "eitaa":
+                page = http_get(f"https://eitaa.com/{channel}")
+                posts = parse_channel_page(page)
+            else:
+                log.warning("نوع منبع %s پشتیبانی نمی‌شود: %s", channel, source_type)
+                continue
         except Exception as exc:  # noqa: BLE001
             log.error("کانال %s خوانده نشد: %s", channel, exc)
             continue
@@ -510,11 +704,18 @@ def collect_new_posts(
             if post["dt"] and now - post["dt"] > max_age:
                 continue
             post["text"] = clean_text(post["text"], cfg)
-            # از کانال مرصوص فقط پیام‌های دارای دونقطه دریافت شود
-            if channel == "marsous_bm" and not any(
-                mark in post["text"] for mark in (":", "：", "﹕")
-            ):
-                continue
+            # از کانال مرصوص فقط پیام‌های دارای دونقطه و تصویر دریافت شود
+            if channel == "marsous_bm":
+                if not any(mark in post["text"] for mark in (":", "：", "﹕")):
+                    continue
+                if source.get("require_photo", True) and not post["photos"]:
+                    continue
+
+            # از تلگرام فقط مطالب منتخب و مهم عبور داده شود
+            if source_type == "telegram" and source.get("important_only", True):
+                important = [k for k in (cfg.get("telegram_important_keywords") or []) if k]
+                if not important or not any(k in post["text"] for k in important):
+                    continue
             if not post["text"]:
                 continue
 
@@ -531,6 +732,7 @@ def collect_new_posts(
             ):
                 continue
             post["source_id"] = channel
+            post["source_type"] = source_type
             post["source_title"] = title
             collected.append(post)
 
@@ -609,11 +811,12 @@ def run_once(cfg: dict, dry_run: bool = False, backfill_hours: float | None = No
         if dry_run:
             print("\n" + "=" * 70)
             print(message)
+            print("تصویر همراه خبر:", "دارد" if post.get("photos") else "ندارد")
             print("=" * 70)
             sent += 1
             continue
 
-        ok, result = send_to_channel(cfg, message)
+        ok, result = send_post_to_channel(cfg, post, message)
         if ok:
             sent += 1
             remember(state, post)
