@@ -40,7 +40,10 @@ def main():
     index = (now.date() - START).days
     for key in due:
         items = CONTENT[key]
-        item = items[index % len(items)]
+        if index >= len(items):
+            print(f"بانک {SOURCES[key]} هنوز کامل نیست؛ برای جلوگیری از تکرار، مطلبی ارسال نشد.")
+            continue
+        item = items[index]
         source = SOURCES[key]
         title, body, ref = item["title"], item["body"], item["source"]
         message = (f"🌱 {source}\n**{title}**\n\n{body}\n\n"
