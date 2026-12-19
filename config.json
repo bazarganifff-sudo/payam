@@ -4,36 +4,16 @@
   "own_channel": "@bafq_news",
   "sources": [
     {
-      "id": "asrebafgh",
-      "title": "عصر بافق"
+      "id": "marsous_bm",
+      "title": "مرصوص",
+      "type": "eitaa",
+      "require_photo": true
     },
     {
-      "id": "bafgheman",
-      "title": "بافق من"
-    },
-    {
-      "id": "akhbarrozbafq",
-      "title": "اخبار روز بافق"
-    },
-    {
-      "id": "bafghpublic",
-      "title": "فرمانداری بافق"
-    },
-    {
-      "id": "bafghonline",
-      "title": "بافق آنلاین",
-      "type": "eitaa"
-    },
-    {
-      "id": "ofoghbafgh",
-      "title": "افق بافق",
-      "type": "rss",
-      "feed_url": "https://ofoghbafgh.ir/rss"
-    },
-	{
-    "id": "marsous_bm",
-    "title": "مرصوص",
-    "type": "eitaa"
+      "id": "khamenei_irNews",
+      "title": "اخبار منتخب",
+      "type": "telegram",
+      "important_only": true
     }
   ],
   "poll_interval_minutes": 10,
@@ -43,7 +23,7 @@
   "max_message_chars": 3900,
   "dedupe_days": 7,
   "min_text_chars": 20,
-  "include_photos": false,
+  "include_photos": true,
   "blocked_keywords": [],
   "require_keywords": [],
   "strip_patterns": [
@@ -57,5 +37,33 @@
     "^🔗 @akhbarrozbafq$",
     "^📬 @Adminakhbarrozbafq$"
   ],
-  "message_template": "**{source}**\n\n{text}\n\n[مشاهده در {source}]({link})"
+  "message_template": "**{source}**\n\n{text}",
+  "telegram_important_keywords": [
+    "بیانات",
+    "سخنرانی",
+    "پیام",
+    "دیدار",
+    "بیانیه",
+    "فرمان",
+    "نامه",
+    "مناسبت",
+    "سالگرد",
+    "ولادت",
+    "شهادت",
+    "تسلیت",
+    "تبریک",
+    "تحولات مهم",
+    "مسائل روز",
+    "مواضع",
+    "تأکید",
+    "تاکید",
+    "هشدار",
+    "جنگ",
+    "مذاکرات",
+    "اقتصاد",
+    "امنیت",
+    "انتخابات",
+    "فلسطین",
+    "غزه"
+  ]
 }
