@@ -45,7 +45,7 @@ CONTENT = {
 def main():
     now = datetime.now(TZ)
     today = now.date().isoformat()
-    slots = {"nahj": (8, 30), "motahhari": (15, 0), "sahifa": (20, 0)}
+    slots = {"nahj": (8, 0), "motahhari": (15, 0), "sahifa": (20, 0)}
     try:
         state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
     except Exception:
