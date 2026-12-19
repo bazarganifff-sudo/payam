@@ -59,7 +59,7 @@ DEFAULT_CONFIG = {
     "target_chat_id": "",
     "own_channel": "",
     "sources": [
-        {"id": "marsous_bm", "title": "مرصوص", "type": "eitaa", "require_photo": True},
+        {"id": "marsous_bm", "title": "مرصوص", "type": "eitaa"},
         {"id": "khamenei_irNews", "title": "اخبار منتخب", "type": "telegram", "important_only": True},
     ],
     "telegram_important_keywords": [
@@ -704,12 +704,16 @@ def collect_new_posts(
             if post["dt"] and now - post["dt"] > max_age:
                 continue
             post["text"] = clean_text(post["text"], cfg)
-            # از کانال مرصوص فقط پیام‌های دارای دونقطه و تصویر دریافت شود
+            # از کانال مرصوص همه پیام‌های دارای دونقطه دریافت شود؛ تصویر اختیاری است
             if channel == "marsous_bm":
                 if not any(mark in post["text"] for mark in (":", "：", "﹕")):
                     continue
-                if source.get("require_photo", True) and not post["photos"]:
-                    continue
+                # فقط لینک انتهایی خبر حذف شود؛ متن و لینک‌های میانی دست‌نخورده بمانند
+                post["text"] = re.sub(
+                    r"(?:[ \\t]*\\n[ \\t]*|[ \\t]+)https?://\\S+[ \\t]*$",
+                    "",
+                    post["text"],
+                ).rstrip()
 
             # از تلگرام فقط مطالب منتخب و مهم عبور داده شود
             if source_type == "telegram" and source.get("important_only", True):
