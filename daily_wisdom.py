@@ -43,8 +43,8 @@ def main():
         item = items[index % len(items)]
         source = SOURCES[key]
         title, body, ref = item["title"], item["body"], item["source"]
-        message = (f"🌱 {source}\\n**{title}**\\n\\n{body}\\n\\n"
-                   f"📚 منبع: {ref}\\nبرداشت و بیان کوتاه از متن؛ نه نقل‌قول مستقیم.")
+        message = (f"🌱 {source}\n**{title}**\n\n{body}\n\n"
+                   f"📚 منبع: {ref}\nبرداشت و بیان کوتاه از متن؛ نه نقل‌قول مستقیم.")
         ok, result = bot.send_to_channel(cfg, message)
         if not ok:
             print(f"ارسال ناموفق {source}: {result}")
