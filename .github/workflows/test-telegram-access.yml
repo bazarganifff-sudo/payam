@@ -1,0 +1,42 @@
+name: Test Telegram Access
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-telegram:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check public Telegram page
+        run: |
+          python - <<'PY'
+          import urllib.request
+          import urllib.error
+
+          url = "https://t.me/s/khamenei_irNews"
+          request = urllib.request.Request(
+              url,
+              headers={"User-Agent": "Mozilla/5.0"}
+          )
+
+          try:
+              with urllib.request.urlopen(request, timeout=25) as response:
+                  html = response.read().decode("utf-8", "replace")
+                  print("HTTP status:", response.status)
+                  print("HTML length:", len(html))
+                  print("Telegram page title found:", "<title>" in html)
+                  print("Message blocks found:", html.count("js-widget_message_wrap"))
+          except urllib.error.HTTPError as error:
+              body = error.read().decode("utf-8", "replace")
+              print("HTTP status:", error.code)
+              print("Response length:", len(body))
+              print("Telegram returned an HTTP error.")
+              raise
+          except Exception as error:
+              print("Connection failed:", repr(error))
+              raise
+          PY
