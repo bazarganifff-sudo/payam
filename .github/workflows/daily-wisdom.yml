@@ -2,8 +2,8 @@ name: Daily Wisdom Posts
 
 on:
   schedule:
-    # Tehran time: 08:30, 15:00, 20:00
-    - cron: '0 5 * * *'
+    # Tehran time: 08:00, 15:00, 20:00
+    - cron: '30 4 * * *'
     - cron: '30 11 * * *'
     - cron: '30 16 * * *'
   workflow_dispatch:
