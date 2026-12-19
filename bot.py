@@ -645,7 +645,27 @@ def should_skip_post(text: str) -> bool:
         return True
 
     return False
-    
+
+
+def should_skip_telegram_post(text: str) -> bool:
+    """حذف فراخوان‌ها و محتوای صرفاً تبلیغاتی/رسانه‌ای از منبع تلگرام."""
+
+    t = text.strip().lower()
+    reject_patterns = [
+        r"منتظر روایت.{0,30}(عکس|ولاگ|فیلم|تولیدات)",
+        r"(روایت|عکس|ولاگ|فیلم).{0,30}با ما به اشتراک بگذارید",
+        r"رسانه.{0,20}را دنبال کنید",
+        r"نسخه چاپ و استوری",
+        r"پوستر ویژه",
+        r"نماهنگی از رویداد",
+        r"ویژه؛? ببینید",
+        r"انتشار به مناسبت برگزاری رویداد",
+        r"تلگرام\s*[|｜]\s*ایتا\s*[|｜]\s*بله",
+        r"@reyhaneh_(contact_ir|khamenei_ir)",
+    ]
+    return any(re.search(pattern, t, flags=re.IGNORECASE) for pattern in reject_patterns)
+
+
 def collect_new_posts(
     cfg: dict, state: dict, now: datetime, window_hours: float | None = None
 ) -> tuple[list[dict], dict]:
@@ -717,6 +737,9 @@ def collect_new_posts(
 
             # از تلگرام فقط مطالب منتخب و مهم عبور داده شود
             if source_type == "telegram" and source.get("important_only", True):
+                if should_skip_telegram_post(post["text"]):
+                    log.debug("مطلب تبلیغاتی/رسانه‌ای تلگرام حذف شد: %s", post["href"])
+                    continue
                 important = [k for k in (cfg.get("telegram_important_keywords") or []) if k]
                 if not important or not any(k in post["text"] for k in important):
                     continue
