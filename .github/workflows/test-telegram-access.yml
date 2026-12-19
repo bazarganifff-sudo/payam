@@ -1,4 +1,4 @@
-name: Test Telegram Access
+name: Test Marsous and Telegram (Dry Run)
 
 on:
   workflow_dispatch:
@@ -7,36 +7,23 @@ permissions:
   contents: read
 
 jobs:
-  check-telegram:
+  dry-run:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
-      - name: Check public Telegram page
-        run: |
-          python - <<'PY'
-          import urllib.request
-          import urllib.error
+      - name: Checkout selected branch
+        uses: actions/checkout@v4
 
-          url = "https://t.me/s/khamenei_irNews"
-          request = urllib.request.Request(
-              url,
-              headers={"User-Agent": "Mozilla/5.0"}
-          )
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
 
-          try:
-              with urllib.request.urlopen(request, timeout=25) as response:
-                  html = response.read().decode("utf-8", "replace")
-                  print("HTTP status:", response.status)
-                  print("HTML length:", len(html))
-                  print("Telegram page title found:", "<title>" in html)
-                  print("Message blocks found:", html.count("js-widget_message_wrap"))
-          except urllib.error.HTTPError as error:
-              body = error.read().decode("utf-8", "replace")
-              print("HTTP status:", error.code)
-              print("Response length:", len(body))
-              print("Telegram returned an HTTP error.")
-              raise
-          except Exception as error:
-              print("Connection failed:", repr(error))
-              raise
-          PY
+      - name: Check Python syntax
+        run: python -m py_compile bot.py
+
+      - name: Check configuration
+        run: python -c "import json; c=json.load(open('config.json',encoding='utf-8')); print('منابع فعال:'); [print(x['id'], '|', x['title'], '|', x.get('type','eitaa')) for x in c['sources']]"
+
+      - name: Run 72-hour dry test (no messages will be sent)
+        run: python bot.py --dry-run --backfill-hours 72 --verbose
