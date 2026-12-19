@@ -710,7 +710,7 @@ def collect_new_posts(
                     continue
                 # فقط لینک انتهایی خبر حذف شود؛ متن و لینک‌های میانی دست‌نخورده بمانند
                 post["text"] = re.sub(
-                    r"(?:[ \\t]*\\n[ \\t]*|[ \\t]+)https?://\\S+[ \\t]*$",
+                    r"(?:[ \t]*\n[ \t]*|[ \t]+)https?://\S+[ \t]*$",
                     "",
                     post["text"],
                 ).rstrip()
