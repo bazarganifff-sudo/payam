@@ -1,0 +1,44 @@
+name: Daily Wisdom Posts
+
+on:
+  schedule:
+    # Tehran time: 08:30, 15:00, 20:00
+    - cron: '0 5 * * *'
+    - cron: '30 11 * * *'
+    - cron: '30 16 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: daily-wisdom-posts
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Restore daily wisdom state
+        uses: actions/cache/restore@v4
+        with:
+          path: daily_wisdom_state.json
+          key: daily-wisdom-state-${{ github.run_id }}
+          restore-keys: |
+            daily-wisdom-state-
+      - name: Publish scheduled reflection
+        env:
+          EITAA_TOKEN: ${{ secrets.EITAA_TOKEN }}
+          EITAA_CHAT_ID: ${{ secrets.EITAA_CHAT_ID }}
+        run: python daily_wisdom.py
+      - name: Save daily wisdom state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: daily_wisdom_state.json
+          key: daily-wisdom-state-${{ github.run_id }}
