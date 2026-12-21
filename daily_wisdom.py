@@ -99,13 +99,12 @@ def main():
             try:
                 subprocess.run(command, check=True, timeout=180)
             except Exception as exc:
-                print(f"ساخت کلیپ نهج‌البلاغه ناموفق بود؛ پیام متنی برای جلوگیری از جاافتادن نوبت ارسال می‌شود: {exc}")
-                ok, result = send_text(cfg, message)
-            else:
-                ok, result = send_video(cfg, video_path, message)
-                if not ok:
-                    print(f"ارسال کلیپ ناموفق بود؛ تلاش برای ارسال متن: {result}")
-                    ok, result = send_text(cfg, message)
+                print(f"ساخت کلیپ نهج‌البلاغه ناموفق بود؛ برای ارسال پیام بدون کلیپ تلاش نمی‌کنیم: {exc}")
+                return 1
+            ok, result = send_video(cfg, video_path, message)
+            if not ok:
+                print(f"ارسال کلیپ نهج‌البلاغه ناموفق بود: {result}")
+                return 1
         else:
             ok, result = send_text(cfg, message)
 
@@ -114,7 +113,7 @@ def main():
             return 1
         state[key] = today
         STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-        kind = "همراه کلیپ" if key == "nahj" and video_path.exists() else "متنی"
+        kind = "همراه کلیپ" if key == "nahj" else "متنی"
         print(f"منتشر شد: {source} ({kind}) در {now.strftime('%H:%M')} به وقت تهران")
     return 0
 
