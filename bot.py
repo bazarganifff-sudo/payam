@@ -163,18 +163,18 @@ def http_get(url: str, timeout: int = 30, retries: int = 3) -> str:
     raise RuntimeError(f"دریافت {url} ناموفق بود: {last_error}")
 
 
-def http_get_binary(url: str, timeout: int = 30, max_bytes: int = 15 * 1024 * 1024):
+def http_get_binary(url: str, timeout: int = 60, max_bytes: int = 50 * 1024 * 1024):
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": USER_AGENT, "Accept": "image/*,*/*;q=0.8"},
+        headers={"User-Agent": USER_AGENT, "Accept": "image/*,video/*,*/*;q=0.8"},
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = resp.read(max_bytes + 1)
         if len(data) > max_bytes:
-            raise RuntimeError("حجم تصویر بیش از ۱۵ مگابایت است")
+            raise RuntimeError("حجم فایل رسانه بیش از ۵۰ مگابایت است")
         content_type = resp.headers.get_content_type()
-    if not content_type.startswith("image/"):
-        raise RuntimeError(f"نشانی رسانه تصویر نیست: {content_type}")
+    if not (content_type.startswith("image/") or content_type.startswith("video/")):
+        raise RuntimeError(f"نشانی، تصویر یا ویدئو نیست: {content_type}")
     return data, content_type
 
 
@@ -290,7 +290,7 @@ class ChannelPageParser(HTMLParser):
             except ValueError:
                 dt = None
 
-        if post_id is None or not text and not cur["photos"]:
+        if post_id is None or not text and not cur["photos"] and not cur["videos"]:
             return
 
         self.posts.append(
@@ -299,7 +299,9 @@ class ChannelPageParser(HTMLParser):
                 "href": href,
                 "dt": dt,
                 "text": text,
-                "photos": cur["photos"],
+                "photos": list(dict.fromkeys(cur["photos"])),
+            "videos": list(dict.fromkeys(cur["videos"])),
+                "videos": list(dict.fromkeys(cur["videos"])),
             }
         )
 
@@ -313,7 +315,7 @@ class ChannelPageParser(HTMLParser):
             self.stack.append(tag)
 
         if tag == "div" and "js-widget_message_wrap" in cls and self._cur is None:
-            self._cur = {"text": [], "photos": [], "href": None, "dt": None}
+            self._cur = {"text": [], "photos": [], "videos": [], "href": None, "dt": None}
             self._cur_depth = len(self.stack)
             return
 
@@ -328,7 +330,13 @@ class ChannelPageParser(HTMLParser):
             if "etme_widget_message_date" in cls and not self._cur["href"]:
                 self._cur["href"] = attributes.get("href")
             elif "etme_widget_message_photo_wrap" in cls:
-                self._cur["photos"].append(attributes.get("href"))
+                self._cur["photos"].append(urllib.parse.urljoin("https://eitaa.com", attributes.get("href", "")))
+            elif "video" in cls.lower() and attributes.get("href"):
+                self._cur["videos"].append(urllib.parse.urljoin("https://eitaa.com", attributes["href"]))
+        elif tag in ("video", "source"):
+            media_url = attributes.get("src") or attributes.get("data-src")
+            if media_url:
+                self._cur["videos"].append(urllib.parse.urljoin("https://eitaa.com", media_url))
         elif tag == "time" and not self._cur["dt"]:
             self._cur["dt"] = attributes.get("datetime")
 
@@ -392,7 +400,7 @@ class TelegramChannelParser(HTMLParser):
                 dt = dt.astimezone(timezone.utc)
             except ValueError:
                 pass
-        if dt is None or (not text and not cur["photos"]):
+        if dt is None or (not text and not cur["photos"] and not cur["videos"]):
             return
         self.posts.append({
             "id": post_id,
@@ -410,7 +418,7 @@ class TelegramChannelParser(HTMLParser):
             self.stack.append(tag)
 
         if tag == "div" and "js-widget_message_wrap" in cls and self._cur is None:
-            self._cur = {"text": [], "photos": [], "dt": None, "data_post": ""}
+            self._cur = {"text": [], "photos": [], "videos": [], "dt": None, "data_post": ""}
             self._cur_depth = len(self.stack)
             return
         if self._cur is None:
@@ -431,6 +439,10 @@ class TelegramChannelParser(HTMLParser):
             url = photo.group(1) if photo else a.get("href", "")
             if url:
                 self._cur["photos"].append(urllib.parse.urljoin("https://t.me", url))
+        elif tag in ("video", "source"):
+            media_url = a.get("src") or a.get("data-src")
+            if media_url:
+                self._cur["videos"].append(urllib.parse.urljoin("https://t.me", media_url))
 
     def handle_endtag(self, tag):
         tag = tag.lower()
@@ -497,16 +509,18 @@ def compose_message(post: dict, source_title: str, cfg: dict) -> str:
     return template.format(source=source_title, text=text, link=link)
 
 
-def send_file_to_channel(cfg: dict, photo_url: str, caption: str) -> tuple[bool, dict | str]:
+def send_file_to_channel(cfg: dict, media_url: str, caption: str) -> tuple[bool, dict | str]:
     token = (cfg.get("token") or "").strip()
     chat_id = (cfg.get("target_chat_id") or "").strip()
     if not token or not chat_id:
         return False, "توکن یا آیدی کانال تنظیم نشده است"
     try:
-        data, content_type = http_get_binary(photo_url)
-        filename = Path(urllib.parse.urlparse(photo_url).path).name or "news-image"
+        data, content_type = http_get_binary(media_url)
+        filename = Path(urllib.parse.urlparse(media_url).path).name or "news-media"
         if "." not in filename:
-            filename += mimetypes.guess_extension(content_type) or ".jpg"
+            filename += mimetypes.guess_extension(content_type) or (
+                ".mp4" if content_type.startswith("video/") else ".jpg"
+            )
         url = f"{API_BASE}/{token}/sendFile"
         result = http_post_multipart(
             url, {"chat_id": chat_id, "caption": caption},
@@ -519,26 +533,18 @@ def send_file_to_channel(cfg: dict, photo_url: str, caption: str) -> tuple[bool,
 
 
 def send_post_to_channel(cfg: dict, post: dict, text: str) -> tuple[bool, dict | str]:
-    photos = post.get("photos") or []
-    if photos:
-        return send_file_to_channel(cfg, photos[0], text)
-    return send_to_channel(cfg, text)
+    media = []
+    media.extend(("photo", url) for url in (post.get("photos") or []))
+    media.extend(("video", url) for url in (post.get("videos") or []))
+    if not media:
+        return send_to_channel(cfg, text)
 
-
-def send_to_channel(cfg: dict, text: str) -> tuple[bool, dict | str]:
-    token = (cfg.get("token") or "").strip()
-    chat_id = (cfg.get("target_chat_id") or "").strip()
-    if not token or not chat_id:
-        return False, "توکن یا آیدی کانال تنظیم نشده است"
-
-    url = f"{API_BASE}/{token}/sendMessage"
-    try:
-        result = http_post_json(url, {"chat_id": chat_id, "text": text})
-    except Exception as exc:  # noqa: BLE001
-        return False, str(exc)
-
-    ok = bool(result.get("ok")) or str(result.get("result", "")).lower() == "success"
-    return ok, result
+    # همه رسانه‌های پست ارسال می‌شوند؛ کپشن فقط روی اولین فایل قرار می‌گیرد.
+    for index, (_, media_url) in enumerate(media):
+        ok, result = send_file_to_channel(cfg, media_url, text if index == 0 else "")
+        if not ok:
+            return False, result
+    return True, {"ok": True, "media_count": len(media)}
 
 
 # --------------------------------------------------------------------------
