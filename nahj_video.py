@@ -95,33 +95,33 @@ def draw_scene(title, body, source, output_png):
 
     # عنوان مجموعه
     f_small = font(27, True)
-    label = fa("نهج‌البلاغه")
-    d.text((W//2, 80), label, font=f_small, fill=GOLD, anchor="mm", direction="rtl")
+    label = fa("نهج‌البلاغه  •  یا علی")
+    d.text((W//2, 80), label, font=f_small, fill=GOLD, anchor="mm")
 
     # عنوان نکته
     f_title = font(34, True)
     y = 635
     for line in wrap_fa(d, title, f_title, 390)[:2]:
-        d.text((W//2, y), fa(line), font=f_title, fill=CREAM, anchor="mm", direction="rtl")
+        d.text((W//2, y), fa(line), font=f_title, fill=CREAM, anchor="mm")
         y += 52
 
     # متن کوتاه، با محدودیت طول برای خوانایی در ویدئو
-    f_body = font(28)
+    f_body = font(25)
     body_text = str(body).strip()
-    if len(body_text) > 250:
-        body_text = body_text[:247].rsplit(" ", 1)[0] + "…"
+    if len(body_text) > 110:
+        body_text = body_text[:107].rsplit(" ", 1)[0] + "…"
     y += 22
-    for line in wrap_fa(d, body_text, f_body, 410)[:4]:
-        d.text((W//2, y), fa(line), font=f_body, fill=CREAM, anchor="mm", direction="rtl")
-        y += 48
+    for line in wrap_fa(d, body_text, f_body, 410)[:3]:
+        d.text((W//2, y), fa(line), font=f_body, fill=CREAM, anchor="mm")
+        y += 40
 
     # منبع
     f_source = font(20)
     d.line((115, 858, 425, 858), fill=GOLD, width=2)
     d.text((W//2, 890), fa("منبع: " + source), font=f_source, fill=GOLD,
-           anchor="mm", direction="rtl")
+           anchor="mm")
     d.text((W//2, 925), fa("حکمت برای زندگی"), font=font(18), fill=(185, 196, 173),
-           anchor="mm", direction="rtl")
+           anchor="mm")
 
     im.save(output_png, quality=95)
 
