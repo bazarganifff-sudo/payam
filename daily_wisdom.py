@@ -28,8 +28,11 @@ def main():
         state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
     except Exception:
         state = {}
+    # اگر GitHub اجرای زمان‌بندی‌شده را با تأخیر انجام داد، نوبت‌های
+    # عقب‌افتاده امروز نیز به ترتیب ارسال شوند؛ هیچ نوبتی از دست نرود.
     due = [k for k, (h, m) in slots.items()
-           if now.hour == h and m <= now.minute < m + 30 and state.get(k) != today]
+           if now >= now.replace(hour=h, minute=m, second=0, microsecond=0)
+           and state.get(k) != today]
     if not due:
         print("در این اجرا نوبت انتشار روزانه‌ای نیست.")
         return 0
