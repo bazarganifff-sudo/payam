@@ -300,7 +300,6 @@ class ChannelPageParser(HTMLParser):
                 "dt": dt,
                 "text": text,
                 "photos": list(dict.fromkeys(cur["photos"])),
-            "videos": list(dict.fromkeys(cur["videos"])),
                 "videos": list(dict.fromkeys(cur["videos"])),
             }
         )
@@ -408,6 +407,7 @@ class TelegramChannelParser(HTMLParser):
             "dt": dt,
             "text": text,
             "photos": list(dict.fromkeys(cur["photos"])),
+            "videos": list(dict.fromkeys(cur["videos"])),
         })
 
     def handle_starttag(self, tag, attrs):
@@ -761,7 +761,7 @@ def collect_new_posts(
             if required and not any(k in post["text"] for k in required):
                 continue
             if len(post["text"]) < min_chars and not (
-                cfg.get("include_photos") and post["photos"]
+                cfg.get("include_photos") and (post["photos"] or post["videos"])
             ):
                 continue
             post["source_id"] = channel
@@ -844,7 +844,7 @@ def run_once(cfg: dict, dry_run: bool = False, backfill_hours: float | None = No
         if dry_run:
             print("\n" + "=" * 70)
             print(message)
-            print("تصویر همراه خبر:", "دارد" if post.get("photos") else "ندارد")
+            print("رسانه همراه خبر:", f"{len(post.get('photos') or [])} تصویر، {len(post.get('videos') or [])} ویدئو")
             print("=" * 70)
             sent += 1
             continue
