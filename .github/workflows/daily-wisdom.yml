@@ -34,17 +34,17 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: daily_wisdom_state.json
-          key: daily-wisdom-state-\${{ github.run_id }}
+          key: daily-wisdom-state-${{ github.run_id }}
           restore-keys: |
             daily-wisdom-state-
       - name: Publish scheduled reflection
         env:
-          EITAA_TOKEN: \${{ secrets.EITAA_TOKEN }}
-          EITAA_CHAT_ID: \${{ secrets.EITAA_CHAT_ID }}
+          EITAA_TOKEN: ${{ secrets.EITAA_TOKEN }}
+          EITAA_CHAT_ID: ${{ secrets.EITAA_CHAT_ID }}
         run: python daily_wisdom.py
       - name: Save daily wisdom state
         if: always()
         uses: actions/cache/save@v4
         with:
           path: daily_wisdom_state.json
-          key: daily-wisdom-state-\${{ github.run_id }}
+          key: daily-wisdom-state-${{ github.run_id }}
