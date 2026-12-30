@@ -60,7 +60,9 @@ def generate_nahj_image(item):
     )
     payload = {
         "prompt": prompt,
-        "params": {"width": 768, "height": 512, "steps": 20, "n": 1},
+        "models": ["stable_diffusion"],
+        "allow_downgrade": True,
+        "params": {"width": 512, "height": 512, "steps": 20, "n": 1},
     }
     headers = {
         "apikey": HORDE_KEY,
@@ -73,8 +75,17 @@ def generate_nahj_image(item):
         headers=headers,
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=45) as response:
-        submitted = json.loads(response.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=45) as response:
+            submitted = json.loads(response.read().decode("utf-8"))
+    except Exception as exc:
+        detail = ""
+        if hasattr(exc, "read"):
+            try:
+                detail = exc.read().decode("utf-8", "replace")
+            except Exception:
+                detail = ""
+        raise RuntimeError(f"AI Horde submit failed: {exc}; response: {detail}") from exc
     request_id = submitted.get("id")
     if not request_id:
         raise RuntimeError(f"AI Horde درخواست را نپذیرفت: {submitted}")
