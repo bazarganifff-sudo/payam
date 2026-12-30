@@ -49,13 +49,22 @@ def generate_nahj_image(item):
     title = item.get("title", "")
     body = item.get("body", "")
     prompt = (
-        "Create a respectful, realistic cinematic editorial photograph inspired by "
-        "Islamic wisdom from Nahj al-Balagha. Iranian Shia Muslim family atmosphere, "
-        "authentic contemporary Iranian home, modest clothing, mother wearing a proper "
-        "hijab when present, warm natural light, thoughtful peaceful expressions, "
-        "subtle Islamic architecture and tasteful Persian details. "
-        "No text, no letters, no calligraphy, no logos, no watermark. "
-        "The scene should visually express this idea: "
+        "Photorealistic contemporary documentary photograph, set in an ordinary middle-class "
+        "Iranian family living room in the year 2026. Show exactly three ordinary family members: "
+        "an Iranian father around 45 years old wearing a normal modern button-up shirt, "
+        "his teenage son around 16 wearing casual everyday clothes, and their mother wearing "
+        "a modest everyday Iranian headscarf and ordinary modern clothing. They are sitting "
+        "together around a coffee table, calmly discussing a book. The father and son are "
+        "clearly civilians, NOT religious leaders. Absolutely no turban, no clerical robe, "
+        "no abaya, no cassock, no monk, no priest, no imam, no mullah, no historical costume. "
+        "Natural realistic Iranian faces, anatomically correct hands, candid family interaction, "
+        "bright soft daylight, contemporary Iranian apartment, tasteful Persian rug and furniture, "
+        "subtle authentic Iranian details, high-end editorial photography, sharp focus, "
+        "natural skin texture, balanced warm colors. A closed or open book may suggest wisdom; "
+        "do not render readable writing or calligraphy. No extra people, no duplicated people, "
+        "no distorted faces, no deformed hands, no fantasy, no medieval setting, no mosque interior, "
+        "no dark brown monochrome look, no text, no logo, no watermark. "
+        "The emotional theme to express subtly is: "
         + title + ". " + body
     )
     payload = {
