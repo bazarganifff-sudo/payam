@@ -122,6 +122,23 @@ def generate_nahj_image(item):
 
 
 
+def fetch_selected_saturday_family_photo():
+    """دریافت تصویر خانواده انتخاب‌شده برای پیام شنبه از منبع اصلی."""
+    image_url = "https://awkafonline.gov.eg/web/image/blog.post/10212/image_content_thumbnail"
+    request = urllib.request.Request(
+        image_url,
+        headers={"User-Agent": "Mozilla/5.0 (compatible; BafqNewsBot/1.0)"},
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        image_data = response.read()
+        content_type = response.headers.get("Content-Type", "").lower()
+    if not image_data or not content_type.startswith("image/"):
+        raise RuntimeError(
+            f"منبع تصویر انتخاب‌شده پاسخ تصویری نداد (Content-Type: {content_type})."
+        )
+    return image_data
+
+
 def extract_family_counseling_photo():
     """استخراج عکس جلسه مشاوره از صفحه ۳۸ فایل آموزشی ایرانی."""
     import fitz
@@ -210,6 +227,8 @@ def main():
                     image_data = fixed_image.read_bytes()
                 elif index == 13:
                     image_data = extract_family_counseling_photo()
+                elif index == 14:
+                    image_data = fetch_selected_saturday_family_photo()
                 else:
                     image_data = generate_nahj_image(item)
 
