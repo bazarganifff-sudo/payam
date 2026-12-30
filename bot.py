@@ -499,9 +499,13 @@ def compose_message(post: dict, source_title: str, cfg: dict) -> str:
     link = post["href"]
     text = post["text"].strip()
 
-    # برای مرصوص فقط متن خبر منتشر شود؛ بدون عنوان یا سربرگ کانال.
+    # برای مرصوص فقط متن خبر منتشر شود و عبارت «مرصوص» در انتهای آن بیاید.
     if post.get("source_id") == "marsous_bm":
-        return text[:limit - 20].rstrip() + " …" if len(text) > limit else text
+        footer = "\\n\\n«مرصوص»"
+        room = max(100, limit - len(footer))
+        if len(text) > room:
+            text = text[: room - 20].rstrip() + " …"
+        return text + footer
 
     template = cfg.get("message_template") or DEFAULT_CONFIG["message_template"]
     overhead = len(template.format(source=source_title, text="", link=link))
