@@ -35,7 +35,6 @@ jobs:
         env:
           EITAA_TOKEN: ${{ secrets.EITAA_TOKEN }}
           EITAA_CHAT_ID: ${{ secrets.EITAA_CHAT_ID }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: python daily_wisdom.py
       - name: Save daily wisdom state
         if: always()
