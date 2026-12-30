@@ -31,6 +31,8 @@ jobs:
           key: daily-wisdom-state-${{ github.run_id }}
           restore-keys: |
             daily-wisdom-state-
+      - name: Install PDF image extractor
+        run: python -m pip install --disable-pip-version-check PyMuPDF
       - name: Publish scheduled reflection
         env:
           EITAA_TOKEN: ${{ secrets.EITAA_TOKEN }}
