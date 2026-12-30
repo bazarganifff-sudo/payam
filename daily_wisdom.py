@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 """Daily short, paraphrased reflections for the Bafq news channel."""
 import json
+import base64
+import time
+import urllib.request
 from datetime import datetime, date
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -36,6 +39,81 @@ def send_text(cfg, message):
         return False, str(exc)
 
 
+
+HORDE_API = "https://aihorde.net/api"
+HORDE_KEY = "0000000000"  # استفاده ناشناس؛ بدون نیاز به حساب یا کلید شخصی
+
+
+def generate_nahj_image(item):
+    """ساخت تصویر در سرویس ابری AI Horde؛ بدون نیاز به روشن بودن رایانه کاربر."""
+    title = item.get("title", "")
+    body = item.get("body", "")
+    prompt = (
+        "Create a respectful, realistic cinematic editorial photograph inspired by "
+        "Islamic wisdom from Nahj al-Balagha. Iranian Shia Muslim family atmosphere, "
+        "authentic contemporary Iranian home, modest clothing, mother wearing a proper "
+        "hijab when present, warm natural light, thoughtful peaceful expressions, "
+        "subtle Islamic architecture and tasteful Persian details. "
+        "No text, no letters, no calligraphy, no logos, no watermark. "
+        "The scene should visually express this idea: "
+        + title + ". " + body
+    )
+    payload = {
+        "prompt": prompt,
+        "params": {"width": 768, "height": 512, "steps": 20, "n": 1},
+    }
+    headers = {
+        "apikey": HORDE_KEY,
+        "Client-Agent": "bafq-nahj-bot:1.0:github-actions",
+        "Content-Type": "application/json",
+    }
+    req = urllib.request.Request(
+        f"{HORDE_API}/v2/generate/async",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=45) as response:
+        submitted = json.loads(response.read().decode("utf-8"))
+    request_id = submitted.get("id")
+    if not request_id:
+        raise RuntimeError(f"AI Horde درخواست را نپذیرفت: {submitted}")
+
+    status_url = f"{HORDE_API}/v2/generate/status/{request_id}"
+    for _ in range(36):  # حداکثر حدود ۶ دقیقه انتظار
+        time.sleep(10)
+        status_req = urllib.request.Request(
+            status_url,
+            headers={"apikey": HORDE_KEY, "Client-Agent": "bafq-nahj-bot:1.0:github-actions"},
+        )
+        with urllib.request.urlopen(status_req, timeout=45) as response:
+            status = json.loads(response.read().decode("utf-8"))
+        if status.get("faulted"):
+            raise RuntimeError(f"تولید تصویر با خطا متوقف شد: {status}")
+        if status.get("done"):
+            generations = status.get("generations") or []
+            if not generations or not generations[0].get("img"):
+                raise RuntimeError("AI Horde تصویری برنگرداند.")
+            encoded = generations[0]["img"]
+            if encoded.startswith("data:") and "," in encoded:
+                encoded = encoded.split(",", 1)[1]
+            return base64.b64decode(encoded)
+    raise TimeoutError("ساخت تصویر در AI Horde بیش از ۶ دقیقه طول کشید.")
+
+
+def send_image_bytes(cfg, image_data, caption):
+    token = (cfg.get("token") or "").strip()
+    chat_id = (cfg.get("target_chat_id") or "").strip()
+    if not token or not chat_id:
+        return False, "توکن یا شناسه کانال ایتا تنظیم نشده است"
+    result = bot.http_post_multipart(
+        f"{bot.API_BASE}/{token}/sendFile",
+        {"chat_id": chat_id, "caption": caption},
+        "file", "nahj-albalagha.png", image_data, "image/png",
+    )
+    ok = bool(result.get("ok")) or str(result.get("result", "")).lower() == "success"
+    return ok, result
+
 def main():
     now = datetime.now(TZ)
     today = now.date().isoformat()
@@ -66,7 +144,20 @@ def main():
         message = (f"🌱 {source}\n**{title}**\n\n{body}\n\n"
                    f"📚 منبع: {ref}\nبرداشت و بیان کوتاه از متن؛ نه نقل‌قول مستقیم.")
 
-        ok, result = send_text(cfg, message)
+        if key == "nahj":
+            try:
+                image_data = generate_nahj_image(item)
+                ok, result = send_image_bytes(cfg, image_data, message)
+                if ok:
+                    print("تصویر نهج‌البلاغه همراه متن در ایتا ارسال شد.")
+                else:
+                    print(f"ارسال تصویر ناموفق بود؛ متن به‌تنهایی ارسال می‌شود: {result}")
+                    ok, result = send_text(cfg, message)
+            except Exception as exc:
+                print(f"تولید تصویر انجام نشد؛ متن به‌تنهایی ارسال می‌شود: {exc}")
+                ok, result = send_text(cfg, message)
+        else:
+            ok, result = send_text(cfg, message)
 
         if not ok:
             print(f"ارسال ناموفق {source}: {result}")
