@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
+<defs>
+ <linearGradient id="wall" x2="0" y2="1"><stop stop-color="#f8ead7"/><stop offset="1" stop-color="#e8d1b4"/></linearGradient>
+ <linearGradient id="rug" x2="1" y2="1"><stop stop-color="#a84f3d"/><stop offset="1" stop-color="#6f2930"/></linearGradient>
+</defs>
+<rect width="1200" height="800" fill="url(#wall)"/>
+<rect y="555" width="1200" height="245" fill="#b88762"/>
+<rect x="70" y="75" width="290" height="350" rx="12" fill="#d4e4e6" stroke="#fff8ee" stroke-width="24"/>
+<path d="M215 75V425M70 250H360" stroke="#fff8ee" stroke-width="15"/>
+<circle cx="300" cy="145" r="44" fill="#f3c66e" opacity=".8"/>
+<rect x="150" y="470" width="900" height="250" rx="90" fill="url(#rug)"/>
+<path d="M190 590 Q600 520 1010 590M210 655Q600 710 990 655" fill="none" stroke="#e9b879" stroke-width="8" opacity=".8"/>
+<!-- sofa -->
+<rect x="345" y="365" width="550" height="190" rx="55" fill="#b7a08a"/>
+<rect x="385" y="340" width="470" height="110" rx="38" fill="#d0bba5"/>
+<!-- father -->
+<path d="M475 430 Q450 390 475 345 Q515 300 560 345 Q590 390 570 430Z" fill="#d9a078"/>
+<path d="M455 440 Q510 410 585 445 L620 560H430Z" fill="#3c5962"/>
+<path d="M482 350 Q490 300 535 300 Q580 305 578 360 Q550 335 520 340Z" fill="#34302e"/>
+<circle cx="500" cy="365" r="6" fill="#352a25"/><circle cx="548" cy="365" r="6" fill="#352a25"/>
+<path d="M510 390Q530 400 548 388" fill="none" stroke="#8c5142" stroke-width="5" stroke-linecap="round"/>
+<!-- boy -->
+<path d="M680 435 Q660 395 685 350 Q720 315 760 350 Q785 390 765 435Z" fill="#dca77e"/>
+<path d="M660 440Q720 415 790 445L825 560H630Z" fill="#64816e"/>
+<path d="M680 355Q685 310 730 310Q775 312 780 360Q740 335 710 345Z" fill="#3b302b"/>
+<circle cx="705" cy="370" r="6" fill="#352a25"/><circle cx="748" cy="370" r="6" fill="#352a25"/>
+<path d="M710 395Q730 405 750 393" fill="none" stroke="#8c5142" stroke-width="5" stroke-linecap="round"/>
+<!-- mother -->
+<path d="M890 445Q865 390 895 330Q940 275 990 330Q1020 390 995 445Z" fill="#d9a17c"/>
+<path d="M855 455Q930 415 1025 455L1080 585H825Z" fill="#526a79"/>
+<path d="M875 360Q865 275 945 270Q1030 275 1015 385L985 430Q975 360 940 345Q915 385 875 410Z" fill="#344653"/>
+<circle cx="920" cy="370" r="5" fill="#352a25"/><circle cx="960" cy="370" r="5" fill="#352a25"/>
+<!-- coffee table and book -->
+<ellipse cx="620" cy="625" rx="245" ry="42" fill="#6e4935"/>
+<path d="M470 600Q550 565 620 600V660Q550 625 470 660Z" fill="#f2e7cb" stroke="#8e6e4d" stroke-width="5"/>
+<path d="M620 600Q690 565 770 600V660Q690 625 620 660Z" fill="#fff5df" stroke="#8e6e4d" stroke-width="5"/>
+<path d="M620 600V660" stroke="#8e6e4d" stroke-width="4"/>
+<text x="620" y="635" font-size="24" text-anchor="middle" fill="#476052" font-family="serif">نهج البلاغه</text>
+<text x="600" y="755" text-anchor="middle" font-size="30" fill="#fff4e5" font-family="sans-serif">فروتنی؛ شنیدن حقیقت از زبان دیگران</text>
+</svg>
