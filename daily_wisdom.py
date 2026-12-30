@@ -164,17 +164,28 @@ def main():
         message = (f"🌱 {source}\n**{title}**\n\n{body}\n\n"
                    f"📚 منبع: {ref}\nبرداشت و بیان کوتاه از متن؛ نه نقل‌قول مستقیم.")
 
+        sent_with_image = False
         if key == "nahj":
             try:
-                image_data = generate_nahj_image(item)
+                # روز سیزدهم از تصویر واقعی آپلودشده در مخزن استفاده می‌کند.
+                # نام فایل در مخزن فعلاً UUID است و در ریشه پروژه قرار دارد.
+                if index == 12:
+                    fixed_image = ROOT / "739e0394-2f08-4126-854e-3ee6eceddcb6.png"
+                    if not fixed_image.is_file():
+                        raise FileNotFoundError(f"تصویر روز سیزدهم پیدا نشد: {fixed_image}")
+                    image_data = fixed_image.read_bytes()
+                else:
+                    image_data = generate_nahj_image(item)
+
                 ok, result = send_image_bytes(cfg, image_data, message)
                 if ok:
+                    sent_with_image = True
                     print("تصویر نهج‌البلاغه همراه متن در ایتا ارسال شد.")
                 else:
                     print(f"ارسال تصویر ناموفق بود؛ متن به‌تنهایی ارسال می‌شود: {result}")
                     ok, result = send_text(cfg, message)
             except Exception as exc:
-                print(f"تولید تصویر انجام نشد؛ متن به‌تنهایی ارسال می‌شود: {exc}")
+                print(f"ارسال تصویر انجام نشد؛ متن به‌تنهایی ارسال می‌شود: {exc}")
                 ok, result = send_text(cfg, message)
         else:
             ok, result = send_text(cfg, message)
@@ -184,7 +195,7 @@ def main():
             return 1
         state[key] = today
         STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-        kind = "متنی"
+        kind = "تصویری همراه متن" if sent_with_image else "متنی"
         print(f"منتشر شد: {source} ({kind}) در {now.strftime('%H:%M')} به وقت تهران")
     return 0
 
