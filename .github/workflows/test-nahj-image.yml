@@ -1,0 +1,42 @@
+name: Test Nahj Image Only
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Generate one test image (no Eitaa message, no daily state change)
+        run: |
+          python - <<'PY'
+          import json
+          from datetime import date
+          from pathlib import Path
+          from daily_wisdom import generate_nahj_image, START, CONTENT
+
+          index = (date.today() - START).days
+          items = CONTENT["nahj"]
+          if index < 0 or index >= len(items):
+              index = 0
+          item = items[index]
+          print("Testing image for:", item.get("title", "Nahj al-Balagha"))
+          image = generate_nahj_image(item)
+          Path("nahj-image-test.png").write_bytes(image)
+          print("IMAGE_GENERATED_OK bytes=", len(image))
+          PY
+      - name: Upload generated image
+        if: always() && hashFiles('nahj-image-test.png') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: nahj-image-test
+          path: nahj-image-test.png
+          retention-days: 3
