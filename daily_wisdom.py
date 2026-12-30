@@ -121,6 +121,40 @@ def generate_nahj_image(item):
     raise TimeoutError("ساخت تصویر در AI Horde بیش از ۶ دقیقه طول کشید.")
 
 
+
+def extract_family_counseling_photo():
+    """استخراج عکس جلسه مشاوره از صفحه ۳۸ فایل آموزشی ایرانی."""
+    import fitz
+
+    pdf_url = "https://hheydari.ir/pdf/9/920.pdf"
+    request = urllib.request.Request(
+        pdf_url,
+        headers={"User-Agent": "Mozilla/5.0 (compatible; BafqNewsBot/1.0)"},
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        pdf_data = response.read()
+
+    document = fitz.open(stream=pdf_data, filetype="pdf")
+    try:
+        page = document[37]  # صفحه ۳۸ فایل PDF
+        candidates = []
+        for image_info in page.get_images(full=True):
+            xref = image_info[0]
+            pixmap = fitz.Pixmap(document, xref)
+            if pixmap.width < 300 or pixmap.height < 180:
+                continue
+            ratio = pixmap.width / pixmap.height
+            if 1.2 <= ratio <= 2.2:
+                candidates.append((pixmap.width * pixmap.height, pixmap))
+        if not candidates:
+            raise RuntimeError("عکس جلسه مشاوره در صفحه ۳۸ PDF پیدا نشد.")
+        _, selected = max(candidates, key=lambda item: item[0])
+        if selected.n - selected.alpha > 3:
+            selected = fitz.Pixmap(fitz.csRGB, selected)
+        return selected.tobytes("png")
+    finally:
+        document.close()
+
 def send_image_bytes(cfg, image_data, caption):
     token = (cfg.get("token") or "").strip()
     chat_id = (cfg.get("target_chat_id") or "").strip()
@@ -174,6 +208,8 @@ def main():
                     if not fixed_image.is_file():
                         raise FileNotFoundError(f"تصویر روز سیزدهم پیدا نشد: {fixed_image}")
                     image_data = fixed_image.read_bytes()
+                elif index == 13:
+                    image_data = extract_family_counseling_photo()
                 else:
                     image_data = generate_nahj_image(item)
 
