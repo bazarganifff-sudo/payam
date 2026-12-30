@@ -499,6 +499,10 @@ def compose_message(post: dict, source_title: str, cfg: dict) -> str:
     link = post["href"]
     text = post["text"].strip()
 
+    # برای مرصوص فقط متن خبر منتشر شود؛ بدون عنوان یا سربرگ کانال.
+    if post.get("source_id") == "marsous_bm":
+        return text[:limit - 20].rstrip() + " …" if len(text) > limit else text
+
     template = cfg.get("message_template") or DEFAULT_CONFIG["message_template"]
     overhead = len(template.format(source=source_title, text="", link=link))
     room = max(200, limit - overhead)
